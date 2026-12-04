@@ -1,0 +1,283 @@
+{
+    "name": "Interleaved constant stimuli",
+    "description": "",
+    "session": {
+        "seed": 0,
+        "blockOrder": "asListed",
+        "welcomeText": "Welcome.\n\nKeep your eyes on the red cross and your head still during every trial.\nRespond as quickly and accurately as you can.\n\nPress A or X to continue.",
+        "endText": "All done. Thank you!\n\nPlease remove the headset.",
+        "allowResume": true
+    },
+    "stimulus": {
+        "visual": {
+            "apertureShape": "circle",
+            "apertureDiameterDeg": 14.0,
+            "apertureCenterAzDeg": 0.0,
+            "apertureCenterElDeg": 0.0,
+            "dotDensity": 0.765,
+            "dotCount": 0,
+            "dotDiameterDeg": 0.2,
+            "dotColor": "#FFFFFF",
+            "dotColor2": "#000000",
+            "fractionColor2": 0.0,
+            "backgroundColor": "#000000",
+            "speedDegPerSec": 20.0,
+            "algorithm": "limitedLifetime",
+            "dotLifetimeSec": 0.15,
+            "noiseType": "randomDirection",
+            "signalSelection": "fixed",
+            "fieldMarginDeg": 1.0,
+            "fixationExclusionDeg": 0.0,
+            "viewingDistanceM": 1.2,
+            "fixationSizeDeg": 0.5,
+            "fixationThicknessDeg": 0.08,
+            "fixationColor": "#FF0000"
+        },
+        "auditory": {
+            "durationSec": -1.0,
+            "rampSec": 0.01,
+            "leadSilenceSec": 0.0,
+            "noiseInterauralCorrelation": 0.5,
+            "panLaw": "equalPower",
+            "panStart": 0.0,
+            "panEnd": 1.0,
+            "lowCutHz": 0.0,
+            "highCutHz": 0.0,
+            "levelDb": 0.0,
+            "referenceGain": 0.12
+        },
+        "av": {
+            "soaMs": 0.0
+        },
+        "timing": {
+            "stimulusDurationSec": 0.7,
+            "preStimulusMinSec": 0.0,
+            "preStimulusMaxSec": 0.0,
+            "allowResponseDuringStimulus": true,
+            "waitForResponse": false,
+            "responseWindowMinSec": 1.5,
+            "responseWindowMaxSec": 2.5,
+            "responseDeadlineSec": 0.0,
+            "postResponseSec": 0.5,
+            "scheduleLeadSec": 0.15,
+            "avOffsetCalibrationMs": 0.0,
+            "fallbackRefreshHz": 90.0
+        }
+    },
+    "response": {
+        "optionDirectionsDeg": [
+            180.0,
+            0.0
+        ],
+        "mapping": "fixed",
+        "collectConfidence": false,
+        "confidenceLevels": 4,
+        "confidenceTimeoutSec": 4.0,
+        "confidencePrompt": "How confident are you?\nThumbstick to choose, A or X to confirm."
+    },
+    "feedback": {
+        "correctToneHz": 2000.0,
+        "incorrectToneHz": 800.0,
+        "toneDurationSec": 0.1,
+        "toneGain": 0.1,
+        "fixationColorFeedback": false,
+        "fixationFeedbackSec": 0.3
+    },
+    "monitoring": {
+        "headRotationFlagDeg": 2.0,
+        "useEyeTracking": false,
+        "gazeFlagDeg": 2.5,
+        "repeatFlaggedTrials": false,
+        "maxRepeatsPerTrial": 1
+    },
+    "eeg": {
+        "syncPatch": false,
+        "syncPatchAzDeg": -30.0,
+        "syncPatchElDeg": -25.0,
+        "syncPatchSizeDeg": 3.0,
+        "syncPatchFrames": 0,
+        "syncPatchOnAudioOnly": true,
+        "lslMarkers": false,
+        "lslStreamName": "AVMotionMarkers"
+    },
+    "blocks": [
+        {
+            "name": "Practice",
+            "instructions": "Practice.\n\nYou will see dots, hear a sound, or both. Report the direction of motion.\n\nPress A or X to start.",
+            "cue": "both",
+            "modalities": [
+                "A",
+                "V",
+                "AV"
+            ],
+            "method": "constant",
+            "repeats": 1,
+            "feedback": true,
+            "breakEvery": 0,
+            "isPractice": true,
+            "practiceCriterion": 0.8,
+            "maxPracticeRepeats": 3,
+            "counterbalanceGroup": "",
+            "directionsDeg": [
+                0.0,
+                180.0
+            ],
+            "visualCoherences": {
+                "mode": "list",
+                "values": [
+                    0.5,
+                    0.8
+                ],
+                "nLevels": 5,
+                "min": 0.02,
+                "max": 0.64,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1.0,
+                    2.0
+                ]
+            },
+            "auditoryCoherences": {
+                "mode": "list",
+                "values": [
+                    0.5,
+                    0.8
+                ],
+                "nLevels": 5,
+                "min": 0.02,
+                "max": 0.64,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1.0,
+                    2.0
+                ]
+            },
+            "avPairing": "matched",
+            "trialsPerCondition": 2,
+            "incongruentPerCondition": 0,
+            "noiseTrialsPerModality": 0,
+            "ordering": "random",
+            "maxRunLength": 4,
+            "balanceOn": "direction",
+            "staircase": {
+                "type": "weighted",
+                "startCoherence": 1.0,
+                "stepFactor": 1.41421356,
+                "minCoherence": 0.005,
+                "maxCoherence": 1.0,
+                "pLowerAfterCorrect": 0.3333333333333333,
+                "pRaiseAfterIncorrect": 0.6666666666666666,
+                "nDown": 2,
+                "reversalsToStop": 30,
+                "reversalsForThreshold": 10,
+                "questPriorThreshold": 0.15,
+                "questPriorSdLog10": 0.5,
+                "questBeta": 3.5,
+                "questDelta": 0.01,
+                "questGamma": 0.5,
+                "questTargetPCorrect": 0.75,
+                "questTrials": 60,
+                "questStopSdLog10": 0.0,
+                "maxTrials": 400,
+                "noiseTrialProbability": 0.0,
+                "saveThreshold": true,
+                "thresholdKeyPrefix": ""
+            },
+            "overrides": [],
+            "factors": []
+        },
+        {
+            "name": "Main interleaved",
+            "instructions": "Main block.\n\nYou will see dots, hear a sound, or both. Report the direction of motion.\n\nPress A or X to start.",
+            "cue": "both",
+            "modalities": [
+                "A",
+                "V",
+                "AV"
+            ],
+            "method": "constant",
+            "repeats": 1,
+            "feedback": false,
+            "breakEvery": 90,
+            "isPractice": false,
+            "practiceCriterion": 0.0,
+            "maxPracticeRepeats": 3,
+            "counterbalanceGroup": "",
+            "directionsDeg": [
+                0.0,
+                180.0
+            ],
+            "visualCoherences": {
+                "mode": "log",
+                "values": [
+                    0.05,
+                    0.1,
+                    0.2,
+                    0.4
+                ],
+                "nLevels": 5,
+                "min": 0.03,
+                "max": 0.48,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1.0,
+                    2.0
+                ]
+            },
+            "auditoryCoherences": {
+                "mode": "log",
+                "values": [
+                    0.05,
+                    0.1,
+                    0.2,
+                    0.4
+                ],
+                "nLevels": 5,
+                "min": 0.03,
+                "max": 0.48,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1.0,
+                    2.0
+                ]
+            },
+            "avPairing": "matched",
+            "trialsPerCondition": 12,
+            "incongruentPerCondition": 0,
+            "noiseTrialsPerModality": 12,
+            "ordering": "balancedTransitions",
+            "maxRunLength": 4,
+            "balanceOn": "direction",
+            "staircase": {
+                "type": "weighted",
+                "startCoherence": 1.0,
+                "stepFactor": 1.41421356,
+                "minCoherence": 0.005,
+                "maxCoherence": 1.0,
+                "pLowerAfterCorrect": 0.3333333333333333,
+                "pRaiseAfterIncorrect": 0.6666666666666666,
+                "nDown": 2,
+                "reversalsToStop": 30,
+                "reversalsForThreshold": 10,
+                "questPriorThreshold": 0.15,
+                "questPriorSdLog10": 0.5,
+                "questBeta": 3.5,
+                "questDelta": 0.01,
+                "questGamma": 0.5,
+                "questTargetPCorrect": 0.75,
+                "questTrials": 60,
+                "questStopSdLog10": 0.0,
+                "maxTrials": 400,
+                "noiseTrialProbability": 0.0,
+                "saveThreshold": true,
+                "thresholdKeyPrefix": ""
+            },
+            "overrides": [],
+            "factors": []
+        }
+    ]
+}

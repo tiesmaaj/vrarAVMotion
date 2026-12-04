@@ -1,0 +1,5 @@
+<!-- Keeps the experiment-config types and their fields from being stripped in IL2CPP (Quest) builds:
+     block overrides and factors set fields by name via reflection. Place anywhere under Assets/. -->
+<linker>
+  <assembly fullname="Assembly-CSharp" preserve="all"/>
+</linker>
