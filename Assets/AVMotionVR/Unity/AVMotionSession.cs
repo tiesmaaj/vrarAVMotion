@@ -39,7 +39,7 @@ namespace AVMotion
 
         [Header("Editor quick start (skips the in-headset setup menu in Play mode)")]
         public bool skipSetupMenuInEditor = false;
-        public string editorConfigFile = "01_CRT_Replication.json";
+        public string editorConfigFile = "02_Interleaved_ConstantStimuli.json";
         public int editorParticipant = 1;
         public int editorSession = 1;
 
@@ -207,7 +207,8 @@ namespace AVMotion
         {
             string[] files = ConfigStore.List();
             if (files.Length == 0) { yield return Fatal("No experiment files in\n" + ConfigStore.ConfigDir); yield break; }
-            int idx = 0;
+            // Start on the default experiment file (editorConfigFile) if it exists, otherwise the first file.
+            int idx = Math.Max(0, Array.FindIndex(files, f => string.Equals(Path.GetFileName(f), editorConfigFile, StringComparison.OrdinalIgnoreCase)));
             while (true)
             {
                 display.Show("<b>EXPERIMENTER SETUP</b>\n\nExperiment file " + (idx + 1) + " of " + files.Length + ":\n<b>" +

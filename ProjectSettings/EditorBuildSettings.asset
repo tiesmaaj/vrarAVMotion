@@ -4,5 +4,10 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
-  m_configObjects: {}
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/AVMotionTask.unity
+    guid: bafeb7037c0e9544eb1e53c788fafb15
+  m_configObjects:
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 3b760ae1a6922d74686e35fdc77af657, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: 98771bff5cb833b40be0a615de4b69b4, type: 2}
