@@ -139,3 +139,7 @@ crashlytics-build.properties
 
 # macOS
 .DS_Store
+
+# .NET test build output (Tests/CoreTests)
+Tests/**/bin/
+Tests/**/obj/

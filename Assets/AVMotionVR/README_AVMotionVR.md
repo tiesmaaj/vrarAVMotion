@@ -7,13 +7,14 @@ plain C# (`Core/`) that was dry-run tested outside Unity (results at the end of 
 ```
 AVMotionVR/
   Core/      RDKCore, AuditoryMotionSynth, Adaptive (staircases + QUEST), ExperimentConfig,
-             TrialGeneration, ConfigValidator, Presets          (no UnityEngine dependency)
+             TrialGeneration, ConfigValidator, Presets, PanMap  (no UnityEngine dependency)
   Unity/     AVMotionSession (runner), RDKRenderer, FixationCross, SyncPatch, AudioStimulusPlayer,
              ResponseInput, HeadGazeMonitor, InstructionDisplay, TrialLogger, EventMarkers, ConfigStore
   Editor/    AVMotionSceneBuilder  (menu: AVMotion > Build Task Scene)
   Shaders/   AVMotionDot.shader
   link.xml   keeps config types from being stripped in IL2CPP builds
 ```
+Tests for `Core/` live outside Unity in `Tests/CoreTests/` at the repo root (`dotnet run -c Release`, §8).
 
 ---
 
@@ -44,9 +45,16 @@ Keyboard: ←/→ respond, Space = continue, ↑/↓ = menu. Presets are written
 
 ## 2. Running a session
 
-In the headset (thumbstick + A/X): **choose experiment file → participant number → session number**
-→ resume prompt (if that participant/session stopped early) → validation → experimenter summary
-(blocks, refresh rate, warnings) → participant instructions.
+In the headset (thumbstick + A/X): **choose experiment file → site → group number → participant number →
+session number** → resume prompt (if that participant/session stopped early) → validation → experimenter
+summary (group ID, blocks, refresh rate, warnings) → participant instructions. The step-by-step procedure
+for running a participant is in the repository README (§6).
+
+Site (V = Vanderbilt, Y = Yale, I = IIT, C = CHUV; fixed in `Core/SiteGroup.cs`) and group number (01–99)
+form the group ID, e.g. `V01`, used in every data file name. Change the group number when the task version
+changes. The headset remembers the last site and group (Unity PlayerPrefs) and the experimenter confirms
+them each session. In the Editor with the menu skipped, the AVMotionSession fields *Editor Site* and
+*Editor Group* are used.
 
 Participant controls: **left trigger / right trigger** = the two response options, **A/X** = continue.
 
@@ -58,10 +66,10 @@ adb push MyExperiment.json /sdcard/Android/data/<package.name>/files/AVMotionCon
 # data
 adb pull /sdcard/Android/data/<package.name>/files/AVMotionData ./AVMotionData
 ```
-The same four presets are included in `ExampleConfigs/` so you can read and edit them before building. Push edited copies to the headset folder above (or, in the Editor, to the AVMotionConfigs folder in §1).
+The same presets are included in `ExampleConfigs/` so you can read and edit them before building. Push edited copies to the headset folder above (or, in the Editor, to the AVMotionConfigs folder in §1).
 
-Start a new design by copying a preset (`01_CRT_Replication.json`, `02_Interleaved_ConstantStimuli.json`,
-`03_QUEST_then_ThresholdMatchedAV.json`, `04_AV_SOA_TemporalBinding.json`). Presets are rewritten only
+Start a new design by copying a preset (`01_Motion_Interleaved_ConstantStimuli.json` … `07_Motion_AV_SOA_TemporalBinding.json`;
+numbering since 2026-12-18: 01 motion only, 02 static only, 03 static + motion, 04 short test of 03, 05–07 the older designs). Presets are rewritten only
 if missing, so edit a *renamed copy*. Any field you leave out of the JSON takes its default.
 
 ---
@@ -128,6 +136,23 @@ Everything under `stimulus` can be changed for one block (`overrides`) or varied
 | timing.avOffsetCalibrationMs | 0 | measured hardware A–V offset correction (§5) |
 | timing.fallbackRefreshHz | 90 | used if the refresh rate cannot be read |
 
+### `stimulus.staticStim` (static and pan-alignment blocks only; motion blocks ignore it)
+| field | default | meaning |
+|---|---|---|
+| durationSec | 0.1 | A and V duration (always identical) |
+| rampSec | 0.005 | auditory on/off ramps |
+| levelRoveDb | 3 | overall auditory level roved uniformly by ± this per trial, so loudness in one ear is not a location cue |
+| cloudDotCount / cloudSdDeg / cloudSdYDeg | 20 / 14 / 2 | Gaussian dot cloud (RDK dot size and colours); horizontal SD sets visual reliability (14° = Rohe & Noppeney's low-reliability cloud); vertical SD 2° keeps the cloud a horizontal band (≤ 0 = same as horizontal) |
+| recenterCloud | false | false: the cloud's centre varies around the target by SD/√n (3.1° for 20 dots at 14°), which sets visual reliability; the actual centre is logged in `cloud_centroid_deg`. true: centre exactly on the target |
+| lightSizeDeg / lightElevationDeg | 0.6 / −2 | pan-alignment light: one disc, drawn below fixation so the cross never hides it |
+| responseMode | singleInterval | left/right of fixation; `twoIFC` is not built yet (validator error) |
+| panMapSource | participant | `participant` (map saved by the pan-alignment block) or `linear` (testing only: pan 0/1 at ∓`linearPanRangeDeg`) |
+| linearPanRangeDeg | 30 | |
+| maxAzimuthDeg | 30 | validator limit on \|azimuth\| |
+
+The burst uses the motion stimulus's band-pass, pan law, `referenceGain` and `levelDb`, so the static
+and motion tasks play at the same overall level (checked in §8).
+
 ### `response`, `feedback`, `monitoring`, `eeg`
 | field | default | meaning |
 |---|---|---|
@@ -153,6 +178,13 @@ Everything under `stimulus` can be changed for one block (`overrides`) or varied
 | repeats, breakEvery, feedback | 1, 0, false | |
 | isPractice, practiceCriterion, maxPracticeRepeats | false, 0, 3 | repeat practice until accuracy ≥ criterion |
 | counterbalanceGroup | "" | see `session.blockOrder` |
+| counterbalanceUnit | "" | inside a group, consecutive blocks with the same unit move together when the group is reordered (e.g. a practice stays right before its task) |
+| taskType | motion | `motion` (the existing task), `static`, `panAlignment` or `audioPan` (§3b) |
+| report | "" | `""` = use `cue` (existing behaviour); `A`, `V` or `event` set which cue defines the correct answer and are logged |
+| **static:** azimuthsDeg | [0, ±2, ±5, ±10] | signed azimuths re fixation (deg, + = right), crossed with modalities and `trialsPerCondition`; AV trials carry separate auditory and visual azimuths (equal in Pilot v0) |
+| **audioPan:** pans | 0.3–0.7 in 0.05 steps | raw pan values for the sound-only check ("left or right of straight ahead?"); no pan map; correct = side of 0.5 |
+| **panAlignment:** panAlignment.lightAzimuthsDeg | [−16, −8, 0, 8, 16] | light positions |
+| panAlignment.panOffsets / guessPanPerDeg | ±0.3 in 0.1 steps / 0.5/30 | pans played = 0.5 + guess × light azimuth + offset (clamped to 0–1) |
 | **constant:** visualCoherences / auditoryCoherences | | `CoherenceSet` (below) |
 | avPairing | matched | `matched` (level i with level i) or `crossed` (all combinations) |
 | trialsPerCondition | 10 | per modality × coherence × direction × factor level |
@@ -178,6 +210,45 @@ e.g. present A and V at 0.5×, 1×, 2× each participant's own threshold).
 directions with auditory motion, matched pairing with unequal level counts, missing thresholds,
 bad override paths, ...). Warnings (e.g. dots smaller than the display can render cleanly,
 linear panning) are shown on the experimenter summary screen.
+
+## 3b. Pilot v0: static task and pan alignment
+
+`03_MotionStatic_PilotV0` runs: **pan alignment → then the motion task and the static task in counterbalanced
+order**, each preceded by its own practice (`latinSquareWithinGroups` with `counterbalanceUnit`): odd
+participant numbers do static practice + static first, even numbers do motion practice + motion first.
+The motion practice and motion block keep the trial lists of `01_Motion_Interleaved_ConstantStimuli` (the
+CoreTests check this) but use a **1.5–2.0 s** response window (01 stays at 1.5–2.5 s). The static
+practice mirrors the motion practice: 24 trials (A, V, AV at ±8° and ±12°, 2 each) with feedback,
+repeated if accuracy is under 80%. About 45–50 min per participant.
+
+`04_MotionStatic_PilotV0_QuickTest` is the same session with very few trials in every block (~3 min of trials) for
+checking that everything runs. Not for data.
+
+`02_Static_PilotV0` tests the static task alone (~16 min of trials, same order for everyone): a
+**sound check** (`taskType: "audioPan"`, sound only at raw pans 0.3–0.7 × 8 reps = 72 trials, "left or right
+of straight ahead?"), then the full pan alignment, static practice and static block from `03_MotionStatic_PilotV0`.
+The sound check shows where the participant hears straight ahead and how fast lateralization grows with pan,
+independent of the light-based map.
+
+* **Pan alignment** (`taskType: "panAlignment"`, 5 lights × 7 pans × 6 reps = 210 trials): a brief light
+  and a noise burst together; "was the SOUND left or right of the LIGHT?". At the end of the block a
+  logistic fit per light gives the pan that lines up with it (the PSE); the PSEs are forced to be monotonic
+  in azimuth and saved as the participant's map, `AVMotionData/panmap_<group ID>_P###.json`, plus a copy with the
+  session's files (`..._panmap_block#.json`). `usableRangeDeg` reports how far the map reaches on both sides
+  with PSEs that are not saturated at full left/right. If the fit fails (e.g. the participant always
+  answered "right"), a message tells the experimenter and later static blocks with sound are skipped.
+* **Static block** (`taskType: "static"`, azimuths 0, ±2, ±5, ±10° × 15 reps × A/V/AV = 315 trials): a Gaussian dot cloud
+  (20 dots, 14° SD, not recentred, so its centre varies ~3.1° around the target; the correct answer is scored
+  against the intended azimuth, and `cloud_centroid_deg` gives the actual centre),
+  a noise burst, or both at the same azimuth; "LEFT or RIGHT of the red cross?". The auditory pan for each
+  azimuth comes from the participant's map (linear interpolation; azimuths outside the measured range are
+  extrapolated, clamped to 0–1 and flagged in `pan_clamped`). Azimuth 0 has no correct answer
+  (`is_noise = 1`, `correct = −1`). The block uses a 1.0–1.5 s response window (block override).
+* The experimenter summary shows whether a pan map exists for the participant. For a quick test without a
+  calibration, set `stimulus.staticStim.panMapSource` to `"linear"` (the validator warns; the log records
+  `pan_map_source = linear`).
+* Not in v0: conflict trials, second-order stimuli, the visual reliability factor, eye-tracked fixation,
+  unity judgments, threshold-unit scaling and BCI blocks.
 
 ---
 
@@ -233,17 +304,41 @@ incongruent AV trials with cue `both`/`none` there is none (`correct = -1`).
 
 | file | contents |
 |---|---|
-| `avmotionVR_P###_S#_<config>_<time>.csv` | one row per trial (≈70 columns: design, stimulus parameters actually used, response/target/correct, RT, confidence, staircase state, timing, frames, realised RDK statistics, head/gaze) |
+| `avmotionVR_<group ID>_P###_S#_<config>_<time>.csv` | one row per trial (≈70 columns: design, stimulus parameters actually used, response/target/correct, RT, confidence, staircase state, timing, frames, realised RDK statistics, head/gaze) |
 | `..._events.csv` | event timeline |
 | `..._thresholds.csv` | staircase/QUEST thresholds per block |
 | `..._session.json` | device, Unity, refresh (reported and measured), audio buffer, seed, block plan, warnings, full config |
 | `..._config.json` | copy of the experiment file used |
-| `progress_P###_S#.json` | resume state |
+| `progress_<group ID>_P###_S#.json` | resume state |
+| `panmap_<group ID>_P###.json` | the participant's current pan-to-degree map (written by a pan-alignment block, read by static blocks) |
+| `..._panmap_block#.json` | the pan map fitted in this session (kept even if the fit failed) |
+
+**Pilot v0 columns** (appended after the existing ones, so older analysis code keeps working):
+`task_type`, `report`, `cue_effective`, `s_A`, `s_V` (signed cue values: signed coherence for motion,
++ = rightward; azimuth in deg for static; NaN when the modality is absent), `cue_unit`,
+`vis_azimuth_deg`, `aud_azimuth_deg`, `aud_pan`, `pan_offset`, `pan_clamped`, `pan_map_source`,
+`static_duration_ms`, `aud_rove_db`, `cloud_n_dots`, `cloud_sd_deg`, `cloud_centroid_deg`,
+`cloud_sd_realised_deg`, then `site`, `group`, `group_id`. On static and pan-alignment trials `vis_coherence` and `aud_coherence` are NaN.
 
 `rt_ms` is from the first stimulus onset (visual frame / audio target) and has one-frame resolution
 (~11 ms at 90 Hz). `response_option`: 0 = left trigger, 1 = right trigger, −1 = none.
 
-## 8. Dry-run verification (Python port of `Core/`, run before delivery)
+## 8. Verification
+
+### C# Core tests (`Tests/CoreTests`, `dotnet run -c Release`; 42 checks, all passing on 2026-12-17)
+
+| check | result |
+|---|---|
+| preset regression: every trial of 01–04 (presets and example JSON, 5 participants, same seeds) | identical before and after the Pilot v0 changes (SHA-256 of the full dump in `golden/`) |
+| 05 motion and practice blocks vs 02 | identical trial lists |
+| static block | 315 trials, 15 per modality × azimuth; AV s_A = s_V; right → right trigger, left → left, 0 → none |
+| pan-map fit, 300 simulated linear observers | 300/300 usable maps; mean \|PSE error\| 0.026 pan units; range reaches ±16° |
+| pan-map fit, compressed observers (saturating beyond ~8°) | map stays monotonic; usable range reported under ±16° |
+| static burst | equal-power ILD exact; level constant across pan; +3 dB rove = +3.00 dB; same overall level as the motion stimulus (0.00 dB); no clipping at +3 dB, any pan |
+| static cloud | mean exactly at the target; realised SD 5.8° for SD 6° (20 dots); no motion across frames |
+| validator | rejects twoIFC, unknown taskType, azimuths beyond the limit, non-constant static blocks; warns on missing pan map and zero rove |
+
+### Dry-run verification (Python port of `Core/`, run before delivery)
 
 | check | result |
 |---|---|

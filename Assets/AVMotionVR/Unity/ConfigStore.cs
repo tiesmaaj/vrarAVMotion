@@ -1,9 +1,11 @@
 // ConfigStore.cs
 // Experiment files live in <persistentDataPath>/AVMotionConfigs/*.json
 //   Quest: /sdcard/Android/data/<package name>/files/AVMotionConfigs/
+//   Editor (Windows): %USERPROFILE%\AppData\LocalLow\<company>\<product>\AVMotionConfigs\
 //   Editor (macOS): ~/Library/Application Support/<company>/<product>/AVMotionConfigs/
 // The bundled presets are (re)written there whenever they are missing. Data go to .../AVMotionData/.
-// Also handles the resume-progress file.
+// Also handles the resume-progress file and the per-participant pan map (panmap_<group>_P###.json in the
+// data folder). Both include the site + group ID (e.g. V01) so participants in different groups never collide.
 
 using System;
 using System.Collections.Generic;
@@ -17,6 +19,7 @@ namespace AVMotion
     public class SessionProgress
     {
         public string configFile;
+        public string groupId = "";
         public int participant;
         public int session;
         public int seed;
@@ -71,22 +74,38 @@ namespace AVMotion
             }
         }
 
-        static string ProgressPath(int participant, int session) =>
-            Path.Combine(DataDir, $"progress_P{participant:D3}_S{session}.json");
+        static string ProgressPath(string groupId, int participant, int session) =>
+            Path.Combine(DataDir, $"progress_{groupId}_P{participant:D3}_S{session}.json");
 
-        public static SessionProgress LoadProgress(int participant, int session)
+        public static SessionProgress LoadProgress(string groupId, int participant, int session)
         {
-            string p = ProgressPath(participant, session);
+            string p = ProgressPath(groupId, participant, session);
             if (!File.Exists(p)) return null;
             try { return JsonUtility.FromJson<SessionProgress>(File.ReadAllText(p)); }
             catch { return null; }
+        }
+
+        public static string PanMapPath(string groupId, int participant) => Path.Combine(DataDir, $"panmap_{groupId}_P{participant:D3}.json");
+
+        public static PanMap LoadPanMap(string groupId, int participant)
+        {
+            string p = PanMapPath(groupId, participant);
+            if (!File.Exists(p)) return null;
+            try { return JsonUtility.FromJson<PanMap>(File.ReadAllText(p)); }
+            catch { return null; }
+        }
+
+        public static void SavePanMap(PanMap map, string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, JsonUtility.ToJson(map.ForSaving(), true));
         }
 
         public static void SaveProgress(SessionProgress prog)
         {
             Directory.CreateDirectory(DataDir);
             prog.updatedAt = DateTime.Now.ToString("o");
-            File.WriteAllText(ProgressPath(prog.participant, prog.session), JsonUtility.ToJson(prog, true));
+            File.WriteAllText(ProgressPath(prog.groupId, prog.participant, prog.session), JsonUtility.ToJson(prog, true));
         }
     }
 }

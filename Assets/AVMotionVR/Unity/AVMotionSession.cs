@@ -1,8 +1,10 @@
 // AVMotionSession.cs
 // Runs an experiment defined by a JSON experiment file (see ExperimentConfig.cs / README).
 //
-// Start-up (in the headset, controller-driven): choose experiment file -> participant number ->
-// session number -> (resume an unfinished session?) -> validation -> experimenter summary -> run.
+// Start-up (in the headset, controller-driven): choose experiment file -> site -> group number ->
+// participant number -> session number -> (resume an unfinished session?) -> validation ->
+// experimenter summary -> run. Site and group form the group ID (e.g. V01) in every data file name;
+// the headset remembers the last site and group, and the experimenter confirms them each session.
 //
 // Trial timeline: fixation (always on) -> optional pre-stimulus jitter -> stimulus (visual and/or
 // auditory, with optional A-V SOA) -> response window (fixed, or wait-for-response with deadline)
@@ -12,6 +14,10 @@
 // frame; skipped frames are stepped through (stimulus stays on schedule) and counted per trial.
 // Audio is scheduled on the DSP clock for its target time (+ hardware calibration offset).
 // RT is measured from the first stimulus onset (visual frame time / audio target time).
+//
+// Pilot v0 task types (BlockConfig.taskType): "motion" (default, the existing task), "static" (Gaussian dot
+// cloud and/or band-passed noise burst left/right of fixation) and "panAlignment" ("was the sound left or
+// right of the light?"; fits and saves the participant's pan-to-degree map that static blocks read).
 
 using System;
 using System.Collections;
@@ -39,13 +45,20 @@ namespace AVMotion
 
         [Header("Editor quick start (skips the in-headset setup menu in Play mode)")]
         public bool skipSetupMenuInEditor = false;
-        public string editorConfigFile = "02_Interleaved_ConstantStimuli.json";
+        public string editorConfigFile = "01_Motion_Interleaved_ConstantStimuli.json";
+        [Tooltip("Site letter: V = Vanderbilt, Y = Yale, I = IIT, C = CHUV")]
+        public string editorSite = "V";
+        public int editorGroup = 1;
         public int editorParticipant = 1;
         public int editorSession = 1;
 
         ExperimentConfig cfg;
         string cfgPath;
         int participant = 1, sessionNum = 1, seed;
+        string site = "";                      // site letter (SiteGroup.Codes)
+        int group = 1;                         // group number 1-99
+        string groupId = "";                   // site + group, e.g. V01
+        const string PrefSite = "AVMotion.site", PrefGroup = "AVMotion.group";
         double refreshHz, measuredRefreshHz = double.NaN;
         float[] options;
         Dictionary<string, float> thresholds = new Dictionary<string, float>();
@@ -56,6 +69,9 @@ namespace AVMotion
         int globalTrial;
         string stem;
         StreamWriter thresholdWriter;
+        PanMap panMap;                         // pan-to-degree map for static blocks (this participant)
+        string blockPanSource = "";            // logged per trial: participant | linear | guess
+        List<PanAlignmentTrial> panTrials;     // responses collected in the current pan-alignment block
 
         class Outcome
         {
@@ -69,6 +85,7 @@ namespace AVMotion
             public bool headFlag, gazeFlag;
             public RDKCore core; public int clipped;
             public float staircaseValue = float.NaN; public int staircaseReversals = -1; public string staircaseType = "";
+            public float roveDb = float.NaN;
         }
 
         class BlockStats
@@ -94,6 +111,12 @@ namespace AVMotion
                 cfgPath = Path.Combine(ConfigStore.ConfigDir, editorConfigFile);
                 participant = editorParticipant;
                 sessionNum = editorSession;
+                site = editorSite; group = editorGroup;
+                if (!SiteGroup.IsValid(site, group))
+                {
+                    yield return Fatal($"Editor Site '{editorSite}' / Group {editorGroup} is not valid.\nUse a site letter ({string.Join(", ", SiteGroup.Codes)}) and a group 1-99.");
+                    yield break;
+                }
                 cfg = ConfigStore.Load(cfgPath, out string err);
                 if (cfg == null) { yield return Fatal(err); yield break; }
             }
@@ -102,6 +125,9 @@ namespace AVMotion
                 yield return SetupMenu();
                 if (cfg == null) yield break;
             }
+
+            site = SiteGroup.Codes[SiteGroup.SiteIndex(site)];
+            groupId = SiteGroup.Id(site, group);
 
             var errors = new List<string>();
             var warnings = new List<string>();
@@ -114,11 +140,11 @@ namespace AVMotion
 
             // Resume?
             int startBlock = 0;
-            progress = cfg.session.allowResume ? ConfigStore.LoadProgress(participant, sessionNum) : null;
+            progress = cfg.session.allowResume ? ConfigStore.LoadProgress(groupId, participant, sessionNum) : null;
             if (progress != null && progress.nextBlock > 0 && progress.nextBlock < progress.totalBlocks &&
                 string.Equals(Path.GetFileName(progress.configFile), Path.GetFileName(cfgPath), StringComparison.OrdinalIgnoreCase))
             {
-                display.Show($"An unfinished session exists for participant {participant:D3}, session {sessionNum}.\n" +
+                display.Show($"An unfinished session exists for group {groupId}, participant {participant:D3}, session {sessionNum}.\n" +
                              $"It stopped before block {progress.nextBlock + 1} of {progress.totalBlocks}.\n\nA/X = resume there\nB/Y = start over");
                 int choice = 0;
                 while (choice == 0) { yield return null; if (input.ContinueDown) choice = 1; else if (input.BackDown) choice = -1; }
@@ -132,7 +158,7 @@ namespace AVMotion
             {
                 seed = cfg.session.seed != 0 ? cfg.session.seed
                      : (unchecked(participant * 73856093 ^ sessionNum * 19349663 ^ Environment.TickCount) & 0x7fffffff) | 1;
-                progress = new SessionProgress { configFile = Path.GetFileName(cfgPath), participant = participant, session = sessionNum, seed = seed };
+                progress = new SessionProgress { configFile = Path.GetFileName(cfgPath), groupId = groupId, participant = participant, session = sessionNum, seed = seed };
             }
 
             List<PlannedBlock> plan = TrialGeneration.PlanBlocks(cfg, participant, new System.Random(seed));
@@ -141,7 +167,7 @@ namespace AVMotion
             headGaze.useEyeTracking = cfg.monitoring.useEyeTracking;
 
             string cfgName = SafeName(Path.GetFileNameWithoutExtension(cfgPath));
-            stem = $"avmotionVR_P{participant:D3}_S{sessionNum}_{cfgName}_{DateTime.Now:yyyyMMdd_HHmmss}";
+            stem = SiteGroup.Stem(groupId, participant, sessionNum, cfgName, DateTime.Now);
             Directory.CreateDirectory(ConfigStore.DataDir);
             log = new TrialLogger(ConfigStore.DataDir, stem);
             events = new EventMarkers(ConfigStore.DataDir, stem, cfg.eeg);
@@ -158,10 +184,19 @@ namespace AVMotion
             // Experimenter summary (also measures the real frame rate).
             var sb = new StringBuilder();
             sb.AppendLine($"<b>{cfg.name}</b>  ({Path.GetFileName(cfgPath)})");
+            sb.AppendLine($"Site {site} ({SiteGroup.SiteName(site)}), group {groupId}");
             sb.AppendLine($"Participant {participant:D3}, session {sessionNum}, seed {seed}");
             sb.AppendLine($"{plan.Count} blocks: " + string.Join(" > ", plan.Select(p => p.config.name)));
             if (startBlock > 0) sb.AppendLine($"Resuming at block {startBlock + 1}.");
             sb.AppendLine($"Refresh {refreshHz:F1} Hz | audio {fs} Hz | response: L={options[0]:F0} deg, R={options[1]:F0} deg");
+            if (plan.Any(pb => TrialGeneration.TaskType(pb.config) == "static"))
+            {
+                var pm = ConfigStore.LoadPanMap(groupId, participant);
+                bool aligns = plan.Any(pb => TrialGeneration.TaskType(pb.config) == "panAlignment");
+                sb.AppendLine(pm != null && pm.IsUsable
+                    ? $"Pan map {groupId} P{participant:D3}: saved {pm.createdAt.Split('T')[0]}, usable range +/-{pm.usableRangeDeg:F0} deg" + (aligns ? " (the pan-alignment block will replace it)" : "")
+                    : aligns ? "Pan map: made by the pan-alignment block in this session" : $"Pan map: NONE for {groupId} participant {participant:D3}; static blocks with sound will be skipped");
+            }
             if (warnings.Count > 0) sb.AppendLine("\nWarnings:\n" + Bullet(warnings, 5));
             sb.AppendLine("\nA/X: begin");
             display.Show(sb.ToString());
@@ -221,6 +256,36 @@ namespace AVMotion
             cfgPath = files[idx];
             cfg = ConfigStore.Load(cfgPath, out string err);
             if (cfg == null) { yield return Fatal(err); yield break; }
+
+            // Site: starts on the site this headset used last (if any); the experimenter must confirm it.
+            int si = SiteGroup.SiteIndex(PlayerPrefs.GetString(PrefSite, ""));
+            int nSites = SiteGroup.Codes.Length;
+            while (true)
+            {
+                string cur = si >= 0 ? $"<size=150%>{SiteGroup.Codes[si]}</size>\n{SiteGroup.Names[si]}" : "<size=150%>-</size>\n(choose a site)";
+                string list = string.Join("   ", SiteGroup.Codes.Select((c, k) => $"{c} = {SiteGroup.Names[k]}"));
+                display.Show($"<b>Site</b>\n\n{cur}\n\n{list}\n\nThumbstick left/right: change\nA/X: confirm");
+                yield return null;
+                if (input.StickXDown != 0) si = si < 0 ? (input.StickXDown > 0 ? 0 : nSites - 1) : (si + input.StickXDown + nSites) % nSites;
+                if (input.ContinueDown && si >= 0) break;
+            }
+            yield return null;
+            site = SiteGroup.Codes[si];
+
+            // Group number: starts on the last one used on this headset.
+            int g = Mathf.Clamp(PlayerPrefs.GetInt(PrefGroup, 1), SiteGroup.MinGroup, SiteGroup.MaxGroup);
+            while (true)
+            {
+                display.Show($"<b>Group number</b>\n\n<size=150%>{SiteGroup.Id(site, g)}</size>\n\nChange the group only when the task version changes.\n\nThumbstick left/right: -1 / +1\nup/down: +10 / -10\nA/X: confirm");
+                yield return null;
+                g = Mathf.Clamp(g + input.StickXDown + 10 * input.StickYDown, SiteGroup.MinGroup, SiteGroup.MaxGroup);
+                if (input.ContinueDown) break;
+            }
+            yield return null;
+            group = g;
+            PlayerPrefs.SetString(PrefSite, site);
+            PlayerPrefs.SetInt(PrefGroup, group);
+            PlayerPrefs.Save();
 
             int p = participant;
             while (true)
@@ -304,12 +369,27 @@ namespace AVMotion
 
         IEnumerator RunConstantBlock(BlockConfig b, StimulusSettings bs, int bi, int attempt, System.Random brng, BlockStats stats)
         {
-            List<TrialSpec> trials = TrialGeneration.BuildConstant(b, thresholds, brng, out string err);
+            // Motion blocks: identical to TrialGeneration.BuildConstant (same random draws).
+            List<TrialSpec> trials = TrialGeneration.BuildBlockTrials(b, thresholds, brng, out string err);
+            string task = TrialGeneration.TaskType(b);
+            blockPanSource = task == "panAlignment" ? "guess" : task == "audioPan" ? "direct" : "";
+            if (err == null && task == "static" && trials.Any(t => t.HasAuditory))
+            {
+                if (!TryGetPanMap(bs.staticStim, out PanMap map, out string why)) err = why;
+                else
+                {
+                    int outside = TrialGeneration.ApplyPanMap(trials, map);
+                    blockPanSource = map.source;
+                    events.Send(EventCode.Message, $"panmap|source={map.source}|outside_range_trials={outside}", Time.realtimeSinceStartupAsDouble);
+                    if (outside > 0) Debug.LogWarning($"[AVMotion] {outside} static trials lie outside the pan map's measured range (pan extrapolated/clamped).");
+                }
+            }
             if (err != null)
             {
                 yield return Message($"Block '{b.name}' was skipped:\n{err}\n\n(Experimenter: check the experiment file.)\nPress A or X.");
                 yield break;
             }
+            if (task == "panAlignment") panTrials = new List<PanAlignmentTrial>();
             var queue = new List<TrialSpec>(trials);
             for (int i = 0; i < queue.Count; i++)
             {
@@ -319,11 +399,52 @@ namespace AVMotion
                 yield return RunTrial(ts, s, b, o, brng);
                 Score(o, stats);
                 Log(bi, b, attempt, i + 1, ts, s, o);
+                if (task == "panAlignment" && o.responseOption >= 0)
+                    panTrials.Add(new PanAlignmentTrial(ts.visAzimuthDeg, ts.audPan, IsRightOption(o.responseOption)));
                 if (cfg.monitoring.repeatFlaggedTrials && (o.headFlag || o.gazeFlag) && ts.repeatCount < cfg.monitoring.maxRepeatsPerTrial)
                     queue.Add(ts.CopyForRepeat(brng.Next()));
                 if (b.breakEvery > 0 && (i + 1) % b.breakEvery == 0 && i + 1 < queue.Count)
                     yield return Message("Take a short break.\n\nPress A or X to continue.");
             }
+            if (task == "panAlignment" && !b.isPractice) yield return FinishPanAlignment(bi, b);
+        }
+
+        bool IsRightOption(int option) => Math.Cos(options[option] * Math.PI / 180.0) > 0;
+
+        bool TryGetPanMap(StaticStimSettings st, out PanMap map, out string why)
+        {
+            why = null; map = null;
+            if (string.Equals(st.panMapSource, "linear", StringComparison.OrdinalIgnoreCase))
+            {
+                map = PanMap.Linear(st.linearPanRangeDeg);
+                return true;
+            }
+            if (panMap != null && panMap.IsUsable) { map = panMap; return true; }
+            var loaded = ConfigStore.LoadPanMap(groupId, participant);
+            if (loaded != null && loaded.IsUsable) { panMap = loaded; map = loaded; return true; }
+            why = $"No usable pan map for {groupId} participant {participant:D3}.\nRun the pan-alignment block first\n(or set staticStim.panMapSource to \"linear\" for testing only).";
+            return false;
+        }
+
+        /// Fits the pan-alignment responses, saves the map with this session's data and (if usable) as the
+        /// participant's current map, which later static blocks read.
+        IEnumerator FinishPanAlignment(int bi, BlockConfig b)
+        {
+            var map = PanMap.Fit(panTrials, participant);
+            map.groupId = groupId;
+            map.createdAt = DateTime.Now.ToString("o");
+            map.configFile = Path.GetFileName(cfgPath);
+            ConfigStore.SavePanMap(map, Path.Combine(ConfigStore.DataDir, stem + $"_panmap_block{bi}.json"));
+            string range = float.IsNaN(map.usableRangeDeg) ? "NaN" : map.usableRangeDeg.ToString("F1", CultureInfo.InvariantCulture);
+            events.Send(EventCode.Message, $"panmap_fit|usable={map.IsUsable}|range_deg={range}|{map.notes}", Time.realtimeSinceStartupAsDouble);
+            Debug.Log($"[AVMotion] Pan alignment: usable={map.IsUsable}, range +/-{range} deg. {map.notes}");
+            if (map.IsUsable)
+            {
+                ConfigStore.SavePanMap(map, ConfigStore.PanMapPath(groupId, participant));
+                panMap = map;
+            }
+            else
+                yield return Message("Calibration could not be completed.\n\n(Experimenter: the pan-alignment fit failed; see the _panmap file. Static blocks with sound will be skipped.)\n\nPress A or X.");
         }
 
         IEnumerator RunAdaptiveBlock(BlockConfig b, StimulusSettings bs, int bi, int attempt, System.Random brng, BlockStats stats)
@@ -380,24 +501,53 @@ namespace AVMotion
             VisualSettings v = s.visual; AuditorySettings a = s.auditory; TimingSettings tm = s.timing;
             double fp = 1.0 / refreshHz;
             bool hasV = ts.HasVisual, hasA = ts.HasAuditory;
-            o.targetOption = TrialGeneration.TargetOption(ts, b.cue, options);
+            bool staticLike = !ts.IsMotion;
+            StaticStimSettings st = s.staticStim;
+            o.targetOption = TrialGeneration.TargetOption(ts, TrialGeneration.EffectiveCue(b), options);
             string label = $"{b.name}|{ts.modality}|noise={ts.isNoise}|vc={ts.visCoherence:R}|vd={ts.visDirectionDeg:R}|ac={ts.audCoherence:R}|ad={ts.audDirection}|{ts.FactorLabel}";
+            if (staticLike) label += $"|task={ts.taskType}|vaz={ts.visAzimuthDeg:R}|aaz={ts.audAzimuthDeg:R}|pan={ts.audPan:R}";
 
             // ---- prepare stimuli
             AudioClip clip = null;
-            float durA = a.durationSec > 0f ? a.durationSec : tm.stimulusDurationSec;
+            float durV = staticLike ? st.durationSec : tm.stimulusDurationSec;
+            float durA = staticLike ? st.durationSec : (a.durationSec > 0f ? a.durationSec : tm.stimulusDurationSec);
             if (hasA)
             {
                 o.audDurSec = durA;
-                float[] samples = AuditoryMotionSynth.Generate(a, audioPlayer.SampleRate, durA, ts.audCoherence, ts.audDirection,
-                                                               unchecked(ts.seed ^ 0x5bd1e995), out o.clipped);
+                float[] samples;
+                if (staticLike)
+                {
+                    o.roveDb = TrialGeneration.StaticRoveDb(ts.seed, st.levelRoveDb);
+                    float pan = float.IsNaN(ts.audPan) ? 0.5f : ts.audPan;
+                    samples = AuditoryMotionSynth.GenerateStatic(a, audioPlayer.SampleRate, durA, st.rampSec, pan, o.roveDb,
+                                                                 unchecked(ts.seed ^ 0x5bd1e995), out o.clipped);
+                }
+                else
+                    samples = AuditoryMotionSynth.Generate(a, audioPlayer.SampleRate, durA, ts.audCoherence, ts.audDirection,
+                                                           unchecked(ts.seed ^ 0x5bd1e995), out o.clipped);
                 clip = audioPlayer.MakeClip("stim", samples);
             }
             if (hasV)
             {
-                o.core = new RDKCore(v, refreshHz, ts.visCoherence, ts.visDirectionDeg, !ts.isNoise, ts.seed);
-                rdkRenderer.Bind(o.core, v);
-                o.framesPlanned = Mathf.Max(1, Mathf.RoundToInt((float)(tm.stimulusDurationSec * refreshHz)));
+                if (staticLike)
+                {
+                    // Static cloud / pan-alignment light: positions are absolute (re fixation), so no aperture offset.
+                    bool light = ts.taskType == "panAlignment";
+                    VisualSettings vr = v.Clone();
+                    vr.apertureCenterAzDeg = 0f; vr.apertureCenterElDeg = 0f;
+                    if (light) vr.dotDiameterDeg = st.lightSizeDeg;
+                    float sdY = st.cloudSdYDeg > 0f ? st.cloudSdYDeg : st.cloudSdDeg;
+                    o.core = light
+                        ? RDKCore.StaticCloud(vr, 1, ts.visAzimuthDeg, st.lightElevationDeg, 0f, 0f, true, ts.seed)
+                        : RDKCore.StaticCloud(vr, st.cloudDotCount, ts.visAzimuthDeg, 0f, st.cloudSdDeg, sdY, st.recenterCloud, ts.seed);
+                    rdkRenderer.Bind(o.core, vr);
+                }
+                else
+                {
+                    o.core = new RDKCore(v, refreshHz, ts.visCoherence, ts.visDirectionDeg, !ts.isNoise, ts.seed);
+                    rdkRenderer.Bind(o.core, v);
+                }
+                o.framesPlanned = Mathf.Max(1, Mathf.RoundToInt((float)(durV * refreshHz)));
             }
             rdkRenderer.SetVisible(false);
             fixation.SetVisible(true);
@@ -612,15 +762,17 @@ namespace AVMotion
         {
             globalTrial++;
             var c = o.core;
-            var v = s.visual; var a = s.auditory;
-            double cued = TrialGeneration.CuedDirectionDeg(ts, b.cue);
+            var v = s.visual; var a = s.auditory; var st = s.staticStim;
+            string effCue = TrialGeneration.EffectiveCue(b);
+            double cued = TrialGeneration.CuedDirectionDeg(ts, effCue);
+            bool staticLike = !ts.IsMotion;
             var row = new Row()
                 .Add("participant", participant).Add("session", sessionNum).Add("config", Path.GetFileNameWithoutExtension(cfgPath))
                 .Add("block_index", bi).Add("block_name", b.name).Add("method", b.method).Add("is_practice", b.isPractice).Add("practice_attempt", attempt)
                 .Add("cue", b.cue).Add("trial_in_block", trialInBlock).Add("global_trial", globalTrial).Add("repeat_count", ts.repeatCount)
                 .Add("modality", ts.modality).Add("is_noise", ts.isNoise).Add("congruent", ts.congruent)
-                .Add("vis_coherence", ts.HasVisual ? ts.visCoherence : float.NaN).Add("vis_direction_deg", ts.HasVisual && !ts.isNoise ? ts.visDirectionDeg : float.NaN)
-                .Add("aud_coherence", ts.HasAuditory ? ts.audCoherence : float.NaN).Add("aud_direction", ts.audDirection)
+                .Add("vis_coherence", ts.HasVisual && !staticLike ? ts.visCoherence : float.NaN).Add("vis_direction_deg", ts.HasVisual && !ts.isNoise ? ts.visDirectionDeg : float.NaN)
+                .Add("aud_coherence", ts.HasAuditory && !staticLike ? ts.audCoherence : float.NaN).Add("aud_direction", ts.audDirection)
                 .Add("factors", ts.FactorLabel)
                 .Add("cued_direction_deg", cued)
                 .Add("target_option", o.targetOption).Add("target_direction_deg", o.targetOption >= 0 ? options[o.targetOption] : float.NaN)
@@ -642,14 +794,28 @@ namespace AVMotion
                 .Add("aud_low_cut_hz", a.lowCutHz).Add("aud_high_cut_hz", a.highCutHz).Add("aud_clipped_samples", o.clipped)
                 .Add("response_window_s", o.window)
                 .Add("head_rot_max_deg", o.headMax).Add("head_flag", o.headFlag)
-                .Add("gaze_max_ecc_deg", o.gazeMax).Add("gaze_valid_frac", o.gazeValidFrac).Add("gaze_flag", o.gazeFlag);
+                .Add("gaze_max_ecc_deg", o.gazeMax).Add("gaze_valid_frac", o.gazeValidFrac).Add("gaze_flag", o.gazeFlag)
+                // Pilot v0 columns (appended so existing analysis code keeps working)
+                .Add("task_type", ts.taskType).Add("report", b.report ?? "").Add("cue_effective", effCue)
+                .Add("s_A", ts.CueValueA).Add("s_V", ts.CueValueV).Add("cue_unit", ts.CueUnit)
+                .Add("vis_azimuth_deg", ts.visAzimuthDeg).Add("aud_azimuth_deg", ts.audAzimuthDeg)
+                .Add("aud_pan", ts.audPan).Add("pan_offset", ts.panOffset).Add("pan_clamped", ts.panClamped)
+                .Add("pan_map_source", staticLike && ts.HasAuditory ? blockPanSource : "")
+                .Add("static_duration_ms", staticLike ? st.durationSec * 1000f : float.NaN).Add("aud_rove_db", o.roveDb)
+                .Add("cloud_n_dots", c != null && c.IsStaticCloud ? c.NTotal : 0)
+                .Add("cloud_sd_deg", ts.taskType == "static" && ts.HasVisual ? st.cloudSdDeg : float.NaN)
+                .Add("cloud_centroid_deg", c != null && c.IsStaticCloud ? c.CloudCentroidX : float.NaN)
+                .Add("cloud_sd_realised_deg", c != null && c.IsStaticCloud ? c.CloudSdX : float.NaN)
+                // Site + group (appended)
+                .Add("site", site).Add("group", group).Add("group_id", groupId);
             log.Write(row);
         }
 
         [Serializable]
         class SessionInfo
         {
-            public string configFile, startedAt, deviceModel, unityVersion, xrDevice, operatingSystem;
+            public string configFile, startedAt, deviceModel, unityVersion, xrDevice, operatingSystem, site, groupId;
+            public int group;
             public int participant, session, seed, startBlock, audioSampleRate, dspBufferLength, dspNumBuffers;
             public double refreshHz, measuredRefreshHz;
             public float[] responseOptionsDeg;
@@ -665,6 +831,7 @@ namespace AVMotion
                 configFile = Path.GetFileName(cfgPath), startedAt = DateTime.Now.ToString("o"),
                 deviceModel = SystemInfo.deviceModel, unityVersion = Application.unityVersion,
                 xrDevice = XRSettings.loadedDeviceName, operatingSystem = SystemInfo.operatingSystem,
+                site = site, group = group, groupId = groupId,
                 participant = participant, session = sessionNum, seed = seed, startBlock = startBlock,
                 audioSampleRate = AudioSettings.outputSampleRate, dspBufferLength = bufLen, dspNumBuffers = nBuf,
                 refreshHz = refreshHz, measuredRefreshHz = measuredRefreshHz, responseOptionsDeg = options,

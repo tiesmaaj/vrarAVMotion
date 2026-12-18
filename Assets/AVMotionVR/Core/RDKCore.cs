@@ -43,6 +43,9 @@ namespace AVMotion
         public readonly float DirectionDeg;
         public readonly bool HasSignal;
         public readonly bool Shadlen;
+        public readonly bool IsStaticCloud;    // Pilot v0 static task: dots do not move; all are visible
+        public readonly float CloudCentroidX;  // realised mean azimuth of the cloud (deg re fixation)
+        public readonly float CloudSdX;        // realised horizontal SD of the cloud (deg)
 
         public int FrameIndex { get; private set; }
         public int FramesSampled { get; private set; }
@@ -125,12 +128,61 @@ namespace AVMotion
             UpdateVisibility(true);
         }
 
+        /// Static Gaussian cloud of nDots centred at (centerX, centerY) deg re fixation with SDs (sdX, sdY).
+        /// recenter = true shifts the sampled dots so their mean is exactly the centre (only the spread varies
+        /// between trials). nDots = 1 with sd 0 gives a single disc (the pan-alignment light). Positions are
+        /// absolute (re fixation): render with the aperture offset set to zero.
+        public static RDKCore StaticCloud(VisualSettings v, int nDots, float centerX, float centerY, float sdX, float sdY, bool recenter, int seed)
+            => new RDKCore(v, nDots, centerX, centerY, sdX, sdY, recenter, seed);
+
+        RDKCore(VisualSettings v, int nDots, float centerX, float centerY, float sdX, float sdY, bool recenter, int seed)
+        {
+            if (v == null) throw new ArgumentNullException(nameof(v));
+            IsStaticCloud = true;
+            rng = new Random(seed);
+            NTotal = Math.Max(1, nDots);
+            X = new float[NTotal]; Y = new float[NTotal];
+            Visible = new bool[NTotal]; IsSignal = new bool[NTotal]; UseColor2 = new bool[NTotal];
+            perm = new int[NTotal];
+            for (int i = 0; i < NTotal; i++) perm[i] = i;
+            LifetimeFrames = int.MaxValue;
+            HasSignal = false;
+            DirectionDeg = float.NaN;
+            int nColor2 = (int)Math.Round(Math.Max(0f, Math.Min(1f, v.fractionColor2)) * NTotal);
+            ChooseSubset(nColor2, UseColor2);
+            double mx = 0, my = 0;
+            for (int i = 0; i < NTotal; i++)
+            {
+                double u1 = 1.0 - rng.NextDouble(), u2 = rng.NextDouble();
+                double r = Math.Sqrt(-2.0 * Math.Log(u1));
+                X[i] = (float)(centerX + Math.Max(0f, sdX) * r * Math.Cos(2.0 * Math.PI * u2));
+                Y[i] = (float)(centerY + Math.Max(0f, sdY) * r * Math.Sin(2.0 * Math.PI * u2));
+                mx += X[i]; my += Y[i];
+            }
+            mx /= NTotal; my /= NTotal;
+            if (recenter)
+                for (int i = 0; i < NTotal; i++) { X[i] += (float)(centerX - mx); Y[i] += (float)(centerY - my); }
+            double cx = 0, vx = 0;
+            for (int i = 0; i < NTotal; i++) cx += X[i];
+            cx /= NTotal;
+            for (int i = 0; i < NTotal; i++) vx += (X[i] - cx) * (X[i] - cx);
+            CloudCentroidX = (float)cx;
+            CloudSdX = (float)Math.Sqrt(vx / NTotal);
+            FrameIndex = 0;
+            UpdateVisibility(true);
+        }
+
         static bool Eq(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
         /// Advance so that targetFrame is on screen. Returns frames stepped (0 = no change).
         public int AdvanceTo(int targetFrame)
         {
             int n = targetFrame - FrameIndex;
+            if (IsStaticCloud)
+            {
+                for (int k = 0; k < n; k++) { FrameIndex++; UpdateVisibility(k == n - 1); }
+                return Math.Max(0, n);
+            }
             for (int k = 0; k < n; k++)
             {
                 if (Shadlen) StepShadlen(); else StepLifetime();
@@ -236,7 +288,7 @@ namespace AVMotion
             for (int i = 0; i < NTotal; i++)
             {
                 bool inSet = !Shadlen || (i / setSize) == curSet;
-                bool v = inSet && InsideAperture(X[i], Y[i]);
+                bool v = IsStaticCloud || (inSet && InsideAperture(X[i], Y[i]));
                 Visible[i] = v;
                 if (v) { vis++; if (IsSignal[i]) visSig++; }
             }

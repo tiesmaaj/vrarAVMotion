@@ -692,7 +692,7 @@ MonoBehaviour:
   headGaze: {fileID: 2125126379}
   display: {fileID: 556016430}
   skipSetupMenuInEditor: 0
-  editorConfigFile: 02_Interleaved_ConstantStimuli.json
+  editorConfigFile: 01_Interleaved_ConstantStimuli.json
   editorParticipant: 1
   editorSession: 1
 --- !u!114 &2125126379

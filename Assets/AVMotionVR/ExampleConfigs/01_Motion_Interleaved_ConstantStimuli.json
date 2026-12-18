@@ -200,7 +200,7 @@
             "method": "constant",
             "repeats": 1,
             "feedback": false,
-            "breakEvery": 90,
+            "breakEvery": 99,
             "isPractice": false,
             "practiceCriterion": 0.0,
             "maxPracticeRepeats": 3,

@@ -84,6 +84,55 @@ namespace AVMotion
             return outBuf;
         }
 
+        /// Static noise burst (Pilot v0 static task and pan alignment): one band-passed noise stream at a fixed pan
+        /// position, with the motion stimulus's filter, pan law, reference gain and level. Its per-channel power
+        /// matches the motion stimulus at any coherence (same sqrt(2) signal scaling, unit-variance noise), so
+        /// the two tasks play at the same overall level. extraDb adds the per-trial level rove.
+        /// pan: 0 = full left, 0.5 = centre, 1 = full right.
+        public static float[] GenerateStatic(AuditorySettings s, int sampleRate, float durationSec, float rampSec,
+                                             float pan, float extraDb, int seed, out int clippedSamples)
+        {
+            if (s == null) throw new ArgumentNullException(nameof(s));
+            if (sampleRate <= 0) throw new ArgumentException("sampleRate must be > 0");
+            int nLead = Math.Max(0, (int)Math.Round(s.leadSilenceSec * sampleRate));
+            int nSig = Math.Max(2, (int)Math.Round(durationSec * sampleRate));
+            int nRamp = Math.Min(nSig / 2, (int)Math.Round(Math.Max(0f, rampSec) * sampleRate));
+            var rng = new Random(seed);
+            double[] x = Noise(rng, nSig);
+            if (s.lowCutHz > 0f || s.highCutHz > 0f) { BandPass(x, sampleRate, s.lowCutHz, s.highCutHz); }
+            NormaliseUnitVariance(x);   // exact unit variance for every burst, so only the rove changes level
+            // Limit rare Gaussian peaks to +/-4 SD (about 6 samples in 100,000): with a full-left/right pan and
+            // +3 dB rove, an unlimited peak can exceed full scale. The change in level is under 0.001 dB.
+            for (int i = 0; i < nSig; i++) x[i] = Math.Max(-4.0, Math.Min(4.0, x[i]));
+
+            double p = Clamp01(pan);
+            bool equalPower = !string.Equals(s.panLaw, "linear", StringComparison.OrdinalIgnoreCase);
+            double gL, gR;
+            if (equalPower) { gL = Math.Cos(0.5 * Math.PI * p); gR = Math.Sin(0.5 * Math.PI * p); }
+            else { gL = 1.0 - p; gR = p; }
+            double gain = s.referenceGain * Math.Pow(10.0, (s.levelDb + extraDb) / 20.0) * Math.Sqrt(2.0);
+
+            float[] outBuf = new float[2 * (nLead + nSig)];
+            clippedSamples = 0;
+            for (int n = 0; n < nSig; n++)
+            {
+                double env = 1.0;
+                if (nRamp > 0)
+                {
+                    if (n < nRamp) env = 0.5 - 0.5 * Math.Cos(Math.PI * n / nRamp);
+                    else if (n >= nSig - nRamp) env = 0.5 - 0.5 * Math.Cos(Math.PI * (nSig - 1 - n) / nRamp);
+                }
+                double v = gain * env * x[n];
+                float l = (float)(gL * v), r = (float)(gR * v);
+                if (l > 1f) { l = 1f; clippedSamples++; } else if (l < -1f) { l = -1f; clippedSamples++; }
+                if (r > 1f) { r = 1f; clippedSamples++; } else if (r < -1f) { r = -1f; clippedSamples++; }
+                int k = 2 * (nLead + n);
+                outBuf[k] = l;
+                outBuf[k + 1] = r;
+            }
+            return outBuf;
+        }
+
         /// Diotic pure tone (feedback), interleaved stereo.
         public static float[] Tone(int sampleRate, float freqHz, float durationSec, float rampSec, float gain)
         {

@@ -25,15 +25,52 @@ namespace AVMotion
         public int staircaseIndex = -1;
         public int seed;
         public int repeatCount;
+        // Pilot v0: task type and the static-task cue values. Motion trials leave these at their defaults.
+        public string taskType = "motion";     // motion | static | panAlignment
+        public float visAzimuthDeg = float.NaN; // static / panAlignment: visual target azimuth re fixation (deg, + right)
+        public float audAzimuthDeg = float.NaN; // static: auditory target azimuth (deg); set independently of the visual one
+        public float audPan = float.NaN;        // static / panAlignment: pan position actually played (0 = left, 1 = right)
+        public float panOffset = float.NaN;     // panAlignment: offset from the guessed pan
+        public bool panClamped;                 // static: requested azimuth was outside the pan map's measured range
 
         public bool HasVisual => modality == "V" || modality == "AV";
         public bool HasAuditory => modality == "A" || modality == "AV";
+        public bool IsMotion => taskType == null || taskType == "motion";
+
+        /// Signed auditory cue value s_A: signed coherence (motion; + = rightward) or azimuth in deg (static).
+        /// NaN when the trial has no auditory stimulus or (pan alignment) no auditory azimuth.
+        public float CueValueA
+        {
+            get
+            {
+                if (!HasAuditory) return float.NaN;
+                if (!IsMotion) return audAzimuthDeg;
+                return isNoise ? 0f : audDirection * audCoherence;
+            }
+        }
+
+        /// Signed visual cue value s_V: signed coherence of the horizontal motion (motion) or azimuth in deg (static).
+        public float CueValueV
+        {
+            get
+            {
+                if (!HasVisual) return float.NaN;
+                if (!IsMotion) return visAzimuthDeg;
+                if (isNoise) return 0f;
+                double c = Math.Cos(visDirectionDeg * Math.PI / 180.0);
+                int sgn = c > 1e-3 ? 1 : c < -1e-3 ? -1 : 0;
+                return sgn * visCoherence;
+            }
+        }
+
+        public string CueUnit => IsMotion ? "coherence" : "deg";
 
         public string FactorLabel =>
             string.Join(";", factorValues.Select(kv => kv.Key + "=" + kv.Value.ToString("R", CultureInfo.InvariantCulture)));
 
-        public string ConditionKey =>
-            $"{modality}|{(isNoise ? "noise" : "")}|{visCoherence:R}|{audCoherence:R}|{visDirectionDeg:R}|{audDirection}|{congruent}|{FactorLabel}";
+        public string ConditionKey => IsMotion
+            ? $"{modality}|{(isNoise ? "noise" : "")}|{visCoherence:R}|{audCoherence:R}|{visDirectionDeg:R}|{audDirection}|{congruent}|{FactorLabel}"
+            : $"{taskType}|{modality}|{visAzimuthDeg:R}|{audAzimuthDeg:R}|{audPan:R}|{FactorLabel}";
 
         public TrialSpec CopyForRepeat(int newSeed)
         {
@@ -72,8 +109,10 @@ namespace AVMotion
         }
 
         /// The direction (deg) that defines the correct answer, or NaN if there is none.
+        /// Static trials use the same coding: 0 = right of fixation, 180 = left. Pan-alignment trials have none.
         public static double CuedDirectionDeg(TrialSpec t, string cue)
         {
+            if (t.taskType == "panAlignment") return double.NaN;
             if (t.isNoise) return double.NaN;
             switch (t.modality)
             {
@@ -94,6 +133,25 @@ namespace AVMotion
             double d0 = AngDist(cued, optionDeg[0]), d1 = AngDist(cued, optionDeg[1]);
             if (Math.Abs(d0 - d1) < 1e-6) return -1;
             return d0 < d1 ? 0 : 1;
+        }
+
+        /// The cue that defines the correct answer: block.report when set (A -> auditory, V -> visual,
+        /// event -> both), otherwise block.cue (existing behaviour).
+        public static string EffectiveCue(BlockConfig b)
+        {
+            switch ((b.report ?? "").Trim().ToLowerInvariant())
+            {
+                case "a": return "auditory";
+                case "v": return "visual";
+                case "event": return "both";
+                default: return b.cue;
+            }
+        }
+
+        public static string TaskType(BlockConfig b)
+        {
+            string t = string.IsNullOrEmpty(b.taskType) ? "motion" : b.taskType.Trim().ToLowerInvariant();
+            return t == "panalignment" ? "panAlignment" : t == "audiopan" ? "audioPan" : t;
         }
 
         public static float[] EffectiveOptions(ResponseSettings r, int participantNumber)
@@ -223,6 +281,128 @@ namespace AVMotion
             Order(trials, b, rng);
             foreach (var t in trials) t.seed = rng.Next();
             return trials;
+        }
+
+        // ------------------------------------------------------------------ any constant-stimulus block
+
+        /// Trial list for a constant-stimulus block of any task type. Motion blocks go through BuildConstant
+        /// unchanged (same random draws), so existing presets give identical trial lists.
+        public static List<TrialSpec> BuildBlockTrials(BlockConfig b, IDictionary<string, float> thresholds, Random rng, out string error)
+        {
+            switch (TaskType(b))
+            {
+                case "static": return BuildStatic(b, rng, out error);
+                case "panAlignment": return BuildPanAlignment(b, rng, out error);
+                case "audioPan": return BuildAudioPan(b, rng, out error);
+                default: return BuildConstant(b, thresholds, rng, out error);
+            }
+        }
+
+        // ------------------------------------------------------------------ static task (Pilot v0)
+
+        /// Modalities x azimuthsDeg x factor levels x trialsPerCondition. Each trial carries separate auditory and
+        /// visual azimuths (equal here: congruent AV). Azimuth 0 has no correct answer (logged as is_noise = 1).
+        /// The auditory pan is filled in later from the participant's pan map (ApplyPanMap).
+        public static List<TrialSpec> BuildStatic(BlockConfig b, Random rng, out string error)
+        {
+            error = null;
+            var trials = new List<TrialSpec>();
+            var combos = FactorCombos(b.factors);
+            float[] az = b.azimuthsDeg ?? new float[0];
+            if (az.Length == 0) { error = "azimuthsDeg is empty"; return trials; }
+            foreach (string mRaw in b.modalities ?? new string[0])
+            {
+                string m = (mRaw ?? "").ToUpperInvariant();
+                if (m != "A" && m != "V" && m != "AV") { error = $"unknown modality '{mRaw}'"; return trials; }
+                foreach (float a in az) foreach (var combo in combos)
+                    for (int r = 0; r < b.trialsPerCondition; r++)
+                        trials.Add(StaticTrial(m, a, a, combo));
+            }
+            Order(trials, b, rng);
+            foreach (var t in trials) t.seed = rng.Next();
+            return trials;
+        }
+
+        public static TrialSpec StaticTrial(string modality, float audAz, float visAz, List<KeyValuePair<string, float>> combo)
+        {
+            var t = new TrialSpec { taskType = "static", modality = modality, factorValues = combo ?? new List<KeyValuePair<string, float>>() };
+            bool hasV = t.HasVisual, hasA = t.HasAuditory;
+            if (hasV) t.visAzimuthDeg = visAz;
+            if (hasA) t.audAzimuthDeg = audAz;
+            float main = hasV ? visAz : audAz;
+            t.isNoise = main == 0f;
+            t.visDirectionDeg = hasV ? (visAz > 0 ? 0f : 180f) : 0f;
+            t.audDirection = hasA ? Math.Sign(audAz) : 0;
+            t.congruent = !(hasV && hasA) || Math.Sign(audAz) == Math.Sign(visAz);
+            return t;
+        }
+
+        /// Lights x pan offsets x trialsPerCondition, in the block's ordering (random by default). Pan = guess +
+        /// offset, clamped to [0, 1]. No correct answer: the response says where the sound was relative to the light.
+        public static List<TrialSpec> BuildPanAlignment(BlockConfig b, Random rng, out string error)
+        {
+            error = null;
+            var trials = new List<TrialSpec>();
+            var pa = b.panAlignment ?? new PanAlignmentConfig();
+            if (pa.lightAzimuthsDeg == null || pa.lightAzimuthsDeg.Length == 0) { error = "panAlignment.lightAzimuthsDeg is empty"; return trials; }
+            if (pa.panOffsets == null || pa.panOffsets.Length == 0) { error = "panAlignment.panOffsets is empty"; return trials; }
+            foreach (float light in pa.lightAzimuthsDeg)
+                foreach (float off in pa.panOffsets)
+                    for (int r = 0; r < b.trialsPerCondition; r++)
+                    {
+                        float pan = Math.Max(0f, Math.Min(1f, 0.5f + pa.guessPanPerDeg * light + off));
+                        trials.Add(new TrialSpec
+                        {
+                            taskType = "panAlignment", modality = "AV", visAzimuthDeg = light, audPan = pan, panOffset = off,
+                            visDirectionDeg = light > 0 ? 0f : 180f, audDirection = 0, congruent = false,
+                        });
+                    }
+            Order(trials, b, rng);
+            foreach (var t in trials) t.seed = rng.Next();
+            return trials;
+        }
+
+        /// Auditory-only pan check: pans x trialsPerCondition, sound only, "left or right of straight ahead?".
+        /// Pan 0.5 has no correct answer; otherwise the correct side is the side of 0.5 the pan lies on.
+        public static List<TrialSpec> BuildAudioPan(BlockConfig b, Random rng, out string error)
+        {
+            error = null;
+            var trials = new List<TrialSpec>();
+            var pans = b.pans ?? new float[0];
+            if (pans.Length == 0) { error = "pans is empty"; return trials; }
+            foreach (float pan in pans)
+                for (int r = 0; r < b.trialsPerCondition; r++)
+                {
+                    float p = Math.Max(0f, Math.Min(1f, pan));
+                    int side = p > 0.5f ? 1 : p < 0.5f ? -1 : 0;
+                    trials.Add(new TrialSpec { taskType = "audioPan", modality = "A", audPan = p, audDirection = side, isNoise = side == 0 });
+                }
+            Order(trials, b, rng);
+            foreach (var t in trials) t.seed = rng.Next();
+            return trials;
+        }
+
+        /// Sets the auditory pan of static trials from a pan map. Returns the number of trials whose azimuth lay
+        /// outside the map's measured range (pan extrapolated and clamped).
+        public static int ApplyPanMap(List<TrialSpec> trials, PanMap map)
+        {
+            int outside = 0;
+            foreach (var t in trials)
+            {
+                if (t.taskType != "static" || !t.HasAuditory) continue;
+                t.audPan = map.PanForAzimuth(t.audAzimuthDeg, out bool clamped);
+                t.panClamped = clamped;
+                if (clamped) outside++;
+            }
+            return outside;
+        }
+
+        /// Per-trial level rove (dB), uniform in [-rove, +rove], drawn from the trial's own seed (reproducible).
+        public static float StaticRoveDb(int trialSeed, float roveDb)
+        {
+            if (roveDb <= 0f) return 0f;
+            var r = new Random(unchecked(trialSeed ^ 0x2c1b3c6d));
+            return (float)((r.NextDouble() * 2.0 - 1.0) * roveDb);
         }
 
         // ------------------------------------------------------------------ adaptive blocks
@@ -408,6 +588,9 @@ namespace AVMotion
         public static List<PlannedBlock> PlanBlocks(ExperimentConfig cfg, int participantNumber, Random rng)
         {
             // Units = consecutive blocks; consecutive blocks sharing a non-empty counterbalanceGroup are one group.
+            // Inside a group, consecutive blocks sharing a non-empty counterbalanceUnit are reordered as one unit
+            // (e.g. a practice block stays right before its task). With no units every block is its own unit, so
+            // the random draws and orders are exactly as before units existed.
             var plan = new List<PlannedBlock>();
             var blocks = cfg.blocks ?? new BlockConfig[0];
             string mode = (cfg.session.blockOrder ?? "asListed").ToLowerInvariant();
@@ -420,12 +603,24 @@ namespace AVMotion
                 var idx = Enumerable.Range(i, j - i).ToList();
                 if (g.Length > 0 && idx.Count > 1)
                 {
-                    if (mode == "randomwithingroups") Shuffle(idx, rng);
-                    else if (mode == "latinsquarewithingroups")
+                    var units = new List<List<int>>();
+                    foreach (int k in idx)
                     {
-                        var rows = WilliamsRows(idx.Count);
-                        var row = rows[((participantNumber % rows.Count) + rows.Count) % rows.Count];
-                        idx = row.Select(r => i + r).ToList();
+                        string u = blocks[k].counterbalanceUnit ?? "";
+                        var last = units.Count > 0 ? units[units.Count - 1] : null;
+                        if (u.Length > 0 && last != null && (blocks[last[0]].counterbalanceUnit ?? "") == u) last.Add(k);
+                        else units.Add(new List<int> { k });
+                    }
+                    if (units.Count > 1)
+                    {
+                        var order = Enumerable.Range(0, units.Count).ToList();
+                        if (mode == "randomwithingroups") Shuffle(order, rng);
+                        else if (mode == "latinsquarewithingroups")
+                        {
+                            var rows = WilliamsRows(units.Count);
+                            order = rows[((participantNumber % rows.Count) + rows.Count) % rows.Count].ToList();
+                        }
+                        idx = order.SelectMany(u => units[u]).ToList();
                     }
                 }
                 foreach (int bi in idx)
@@ -455,7 +650,7 @@ namespace AVMotion
 
         // ------------------------------------------------------------------ parameter paths
 
-        /// Apply "section.field" = value to a StimulusSettings (sections: visual, auditory, av, timing).
+        /// Apply "section.field" = value to a StimulusSettings (sections: visual, auditory, av, timing, staticStim).
         public static bool TryApply(StimulusSettings s, string key, float value, string text, out string error)
         {
             error = null;
@@ -469,6 +664,7 @@ namespace AVMotion
                 case "auditory": target = s.auditory; break;
                 case "av": target = s.av; break;
                 case "timing": target = s.timing; break;
+                case "staticstim": target = s.staticStim; break;
                 default: error = $"unknown section '{parts[0]}' in '{key}'"; return false;
             }
             FieldInfo f = target.GetType().GetField(parts[1], BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);

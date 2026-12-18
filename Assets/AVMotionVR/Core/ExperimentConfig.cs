@@ -42,11 +42,35 @@ namespace AVMotion
     [Serializable]
     public class StimulusSettings
     {
-        public StimulusSettings Clone() => new StimulusSettings { visual = visual.Clone(), auditory = auditory.Clone(), av = av.Clone(), timing = timing.Clone() };
+        public StimulusSettings Clone() => new StimulusSettings { visual = visual.Clone(), auditory = auditory.Clone(), av = av.Clone(), timing = timing.Clone(), staticStim = staticStim.Clone() };
         public VisualSettings visual = new VisualSettings();
         public AuditorySettings auditory = new AuditorySettings();
         public AVSettings av = new AVSettings();
         public TimingSettings timing = new TimingSettings();
+        public StaticStimSettings staticStim = new StaticStimSettings();   // static and pan-alignment blocks only
+    }
+
+    /// Stimulus settings for taskType "static" and "panAlignment" blocks (Pilot v0). Motion blocks ignore them.
+    /// Visual: a Gaussian cloud of dots drawn with the RDK dot settings (size, colours). Auditory: a band-passed
+    /// noise burst with the motion stimulus's filter, level and pan law, at a fixed pan position.
+    /// A and V always have the same duration.
+    [Serializable]
+    public class StaticStimSettings
+    {
+        public StaticStimSettings Clone() => (StaticStimSettings)MemberwiseClone();
+        public float durationSec = 0.1f;             // A and V duration (always identical)
+        public float rampSec = 0.005f;               // auditory on/off ramps
+        public float levelRoveDb = 3f;               // overall auditory level roved uniformly by +/- this much per trial
+        public int cloudDotCount = 20;               // dots in the visual cloud
+        public float cloudSdDeg = 14f;               // horizontal SD of the cloud (deg); sets visual reliability (Rohe & Noppeney low-reliability cloud)
+        public float cloudSdYDeg = 2f;               // vertical SD (deg); <= 0 = same as cloudSdDeg. Small: a horizontal band, since only left/right matters
+        public bool recenterCloud = false;           // false: the cloud's centre varies around the target by SD/sqrt(n) (logged as cloud_centroid_deg); true: centre exactly on target
+        public float lightSizeDeg = 0.6f;            // pan-alignment "light": one disc of this diameter
+        public float lightElevationDeg = -2f;        // light drawn this far below fixation so the cross never hides it
+        public string responseMode = "singleInterval"; // singleInterval (left/right of fixation); twoIFC is not built yet
+        public string panMapSource = "participant";  // participant (map saved by the pan-alignment block) | linear (testing only)
+        public float linearPanRangeDeg = 30f;        // linear source: pan 0 / 1 at -/+ this azimuth
+        public float maxAzimuthDeg = 30f;            // validator limit on |azimuth|
     }
 
     [Serializable]
@@ -185,6 +209,9 @@ namespace AVMotion
         public float practiceCriterion = 0f;         // repeat practice until proportion correct >= this (0 = no criterion)
         public int maxPracticeRepeats = 3;
         public string counterbalanceGroup = "";      // consecutive blocks sharing a group are reordered per session.blockOrder
+        public string counterbalanceUnit = "";       // consecutive blocks in a group sharing a unit move together (e.g. a practice and its task)
+        public string taskType = "motion";           // motion (default; the existing task) | static | panAlignment | audioPan
+        public string report = "";                   // "" = use cue (existing behaviour) | A | V | event (sets the correct answer on AV trials)
 
         // Directions (deg; 0 = right, 180 = left, 90 = up). Auditory motion is left/right only.
         public float[] directionsDeg = { 0f, 180f };
@@ -200,12 +227,33 @@ namespace AVMotion
         public int maxRunLength = 4;                 // maxRun: longest run of the same direction
         public string balanceOn = "direction";       // balancedTransitions: direction | modality | condition
 
+        // Static task (taskType "static"): signed azimuths re fixation (deg, + = right), crossed with modalities.
+        // AV trials set the auditory and visual azimuths separately (equal in Pilot v0).
+        public float[] azimuthsDeg = { 0f, -2f, 2f, -5f, 5f, -10f, 10f };
+
+        // Auditory-only pan check (taskType "audioPan"): noise bursts at these raw pan values (0 = left, 0.5 = centre,
+        // 1 = right), "left or right of straight ahead?". No pan map; correct answer = side of 0.5.
+        public float[] pans = { 0.3f, 0.35f, 0.4f, 0.45f, 0.5f, 0.55f, 0.6f, 0.65f, 0.7f };
+
+        // Pan alignment (taskType "panAlignment")
+        public PanAlignmentConfig panAlignment = new PanAlignmentConfig();
+
         // Staircases (one per modality, randomly interleaved)
         public StaircaseConfig staircase = new StaircaseConfig();
 
         // Stimulus changes for this block only, and within-block factors (crossed with conditions)
         public ParamOverride[] overrides = new ParamOverride[0];
         public Factor[] factors = new Factor[0];
+    }
+
+    /// "Was the sound left or right of the light?" with the light at each azimuth and the pan varied around a
+    /// linear first guess. The block fits a PSE per light and saves the participant's pan-to-degree map.
+    [Serializable]
+    public class PanAlignmentConfig
+    {
+        public float[] lightAzimuthsDeg = { -16f, -8f, 0f, 8f, 16f };
+        public float[] panOffsets = { -0.3f, -0.2f, -0.1f, 0f, 0.1f, 0.2f, 0.3f };   // added to the guessed pan for each light
+        public float guessPanPerDeg = 0.5f / 30f;    // first guess: pan = 0.5 + guessPanPerDeg * azimuth
     }
 
     [Serializable]

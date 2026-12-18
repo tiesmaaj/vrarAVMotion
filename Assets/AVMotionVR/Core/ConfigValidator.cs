@@ -23,6 +23,10 @@ namespace AVMotion
         static readonly string[] Pairings = { "matched", "crossed" };
         static readonly string[] BlockOrders = { "aslisted", "randomwithingroups", "latinsquarewithingroups" };
         static readonly string[] Mappings = { "fixed", "swapped", "byparticipantparity" };
+        static readonly string[] TaskTypes = { "motion", "static", "panalignment", "audiopan" };
+        static readonly string[] Reports = { "", "a", "v", "event" };
+        static readonly string[] ResponseModes = { "singleinterval", "twoifc" };
+        static readonly string[] PanSources = { "participant", "linear" };
 
         public static void Validate(ExperimentConfig c, List<string> errors, List<string> warnings)
         {
@@ -39,10 +43,19 @@ namespace AVMotion
             CheckStimulus("stimulus", c.stimulus, errors, warnings);
 
             var savedThresholds = new HashSet<string>();
+            bool panAlignmentSeen = false;
             for (int i = 0; i < (c.blocks?.Length ?? 0); i++)
             {
                 var b = c.blocks[i];
                 string p = $"blocks[{i}] '{b.name}'";
+                OneOf(p + ".taskType", string.IsNullOrEmpty(b.taskType) ? "motion" : b.taskType, TaskTypes, errors);
+                OneOf(p + ".report", (b.report ?? "").Trim(), Reports, errors);
+                string task = TrialGeneration.TaskType(b);
+                if (task != "motion")
+                {
+                    CheckNonMotionBlock(c, b, p, task, ref panAlignmentSeen, errors, warnings);
+                    continue;
+                }
                 OneOf(p + ".cue", b.cue, Cues, errors);
                 OneOf(p + ".method", b.method, Methods, errors);
                 OneOf(p + ".ordering", b.ordering, Orderings, errors);
@@ -112,6 +125,81 @@ namespace AVMotion
                 }
                 var bs = TrialGeneration.ForBlock(c.stimulus, b, null);
                 CheckStimulus(p, bs, errors, warnings);
+            }
+        }
+
+        /// Static and pan-alignment blocks (Pilot v0).
+        static void CheckNonMotionBlock(ExperimentConfig c, BlockConfig b, string p, string task, ref bool panAlignmentSeen,
+                                        List<string> errors, List<string> warnings)
+        {
+            if (!Is(b.method, "constant")) errors.Add($"{p}: taskType '{task}' needs method 'constant'.");
+            OneOf(p + ".ordering", b.ordering, Orderings, errors);
+            OneOf(p + ".balanceOn", b.balanceOn, BalanceOn, errors);
+            if (b.trialsPerCondition < 1) errors.Add(p + ": trialsPerCondition must be >= 1.");
+            if (b.isPractice && b.practiceCriterion > 0 && b.maxPracticeRepeats < 1) errors.Add(p + ": maxPracticeRepeats must be >= 1.");
+            var probe = c.stimulus.Clone();
+            foreach (var o in b.overrides ?? new ParamOverride[0])
+                if (!TrialGeneration.TryApply(probe, o.key, o.value, o.text, out string e)) errors.Add($"{p} override: {e}");
+            foreach (var f in b.factors ?? new Factor[0])
+            {
+                if (f.values == null || f.values.Length == 0) errors.Add($"{p} factor '{f.key}': no values.");
+                else if (!TrialGeneration.TryApply(probe.Clone(), f.key, f.values[0], null, out string e)) errors.Add($"{p} factor: {e}");
+            }
+            var bs = TrialGeneration.ForBlock(c.stimulus, b, null);
+            CheckStimulus(p, bs, errors, warnings);
+            var st = bs.staticStim;
+            OneOf(p + ".staticStim.responseMode", st.responseMode, ResponseModes, errors);
+            if (Is(st.responseMode, "twoIFC")) errors.Add($"{p}: responseMode 'twoIFC' is not built yet (Pilot v0 has singleInterval only).");
+            OneOf(p + ".staticStim.panMapSource", st.panMapSource, PanSources, errors);
+            if (st.durationSec <= 0) errors.Add(p + ": staticStim.durationSec must be > 0.");
+            if (st.rampSec < 0 || 2 * st.rampSec > st.durationSec) errors.Add(p + ": staticStim.rampSec must be >= 0 and at most half of durationSec.");
+            if (st.levelRoveDb < 0) errors.Add(p + ": staticStim.levelRoveDb must be >= 0.");
+            if (st.levelRoveDb == 0) warnings.Add(p + ": staticStim.levelRoveDb = 0: loudness in one ear becomes a usable location cue.");
+            if (bs.auditory.levelDb + st.levelRoveDb > 6) warnings.Add(p + ": levelDb + levelRoveDb > +6 dB re reference may clip.");
+
+            if (task == "static")
+            {
+                foreach (var m in b.modalities ?? new string[0])
+                    if (!new[] { "A", "V", "AV" }.Contains((m ?? "").ToUpperInvariant())) errors.Add($"{p}: unknown modality '{m}' (use A, V, AV).");
+                if (b.modalities == null || b.modalities.Length == 0) errors.Add(p + ": no modalities.");
+                var az = b.azimuthsDeg ?? new float[0];
+                if (az.Length == 0) errors.Add(p + ": azimuthsDeg is empty.");
+                if (az.Any(a => Math.Abs(a) > st.maxAzimuthDeg)) errors.Add($"{p}: |azimuth| above staticStim.maxAzimuthDeg ({st.maxAzimuthDeg} deg).");
+                if (az.Length > 0 && Math.Abs(az.Count(a => a > 0) - az.Count(a => a < 0)) > 0)
+                    warnings.Add(p + ": azimuthsDeg is not balanced left/right.");
+                if (st.cloudDotCount < 1) errors.Add(p + ": staticStim.cloudDotCount must be >= 1.");
+                if (st.cloudSdDeg < 0) errors.Add(p + ": staticStim.cloudSdDeg must be >= 0.");
+                bool hasAud = (b.modalities ?? new string[0]).Any(m => (m ?? "").ToUpperInvariant() != "V");
+                if (hasAud && Is(st.panMapSource, "participant") && !panAlignmentSeen)
+                    warnings.Add(p + ": needs this participant's pan map; run a panAlignment block earlier in this file or in an earlier session.");
+                if (hasAud && Is(st.panMapSource, "linear"))
+                    warnings.Add(p + ": panMapSource 'linear' is for testing only; auditory azimuths are not calibrated.");
+                if (!string.IsNullOrEmpty(b.report) && (b.report ?? "").Trim().ToLowerInvariant() != "event" && (b.modalities ?? new string[0]).Length > 1)
+                    warnings.Add(p + ": report A or V with interleaved modalities: unimodal trials of the other modality are still scored on their own cue.");
+            }
+            else if (task == "audioPan")
+            {
+                var pans = b.pans ?? new float[0];
+                if (pans.Length < 3) errors.Add(p + ": pans needs at least 3 values.");
+                if (pans.Any(x => x < 0f || x > 1f)) errors.Add(p + ": pans must be in [0, 1].");
+                if ((b.modalities ?? new string[0]).Any(m => (m ?? "").ToUpperInvariant() != "A"))
+                    warnings.Add(p + ": audioPan blocks are sound-only; modalities other than A are ignored.");
+            }
+            else // panAlignment
+            {
+                panAlignmentSeen = true;
+                var pa = b.panAlignment ?? new PanAlignmentConfig();
+                if (pa.lightAzimuthsDeg == null || pa.lightAzimuthsDeg.Length < 2) errors.Add(p + ": panAlignment.lightAzimuthsDeg needs at least 2 azimuths.");
+                if (pa.panOffsets == null || pa.panOffsets.Length < 3) errors.Add(p + ": panAlignment.panOffsets needs at least 3 values.");
+                if (pa.lightAzimuthsDeg != null && pa.lightAzimuthsDeg.Any(a => Math.Abs(a) > st.maxAzimuthDeg))
+                    errors.Add($"{p}: light azimuth above staticStim.maxAzimuthDeg ({st.maxAzimuthDeg} deg).");
+                if (pa.lightAzimuthsDeg != null && pa.panOffsets != null)
+                {
+                    int clampedLights = pa.lightAzimuthsDeg.Count(a => pa.panOffsets.Any(o => { float x = 0.5f + pa.guessPanPerDeg * a + o; return x < 0f || x > 1f; }));
+                    if (clampedLights > 0) warnings.Add($"{p}: some pan values fall outside [0, 1] and are clamped ({clampedLights} light(s)).");
+                }
+                if (b.feedback) warnings.Add(p + ": feedback has no meaning in pan alignment (there is no correct answer).");
+                if (b.trialsPerCondition < 4) warnings.Add(p + ": fewer than 4 reps per pan value gives noisy PSEs.");
             }
         }
 

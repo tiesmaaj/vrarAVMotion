@@ -1,0 +1,689 @@
+{
+    "name": "Pilot v0 STATIC ONLY (testing the static task)",
+    "description": "Auditory pan check, pan alignment, static practice and static block from 03_PilotV0; no motion.",
+    "session": {
+        "seed": 0,
+        "blockOrder": "asListed",
+        "welcomeText": "Welcome.\n\nKeep your eyes on the red cross and your head still during every trial.\nRespond as quickly and accurately as you can.\n\nPress A or X to continue.",
+        "endText": "All done. Thank you!\n\nPlease remove the headset.",
+        "allowResume": true
+    },
+    "stimulus": {
+        "visual": {
+            "apertureShape": "circle",
+            "apertureDiameterDeg": 14,
+            "apertureCenterAzDeg": 0,
+            "apertureCenterElDeg": 0,
+            "dotDensity": 0.765,
+            "dotCount": 0,
+            "dotDiameterDeg": 0.2,
+            "dotColor": "#FFFFFF",
+            "dotColor2": "#000000",
+            "fractionColor2": 0,
+            "backgroundColor": "#000000",
+            "speedDegPerSec": 20,
+            "algorithm": "limitedLifetime",
+            "dotLifetimeSec": 0.15,
+            "noiseType": "randomDirection",
+            "signalSelection": "fixed",
+            "fieldMarginDeg": 1,
+            "fixationExclusionDeg": 0,
+            "viewingDistanceM": 1.2,
+            "fixationSizeDeg": 0.5,
+            "fixationThicknessDeg": 0.08,
+            "fixationColor": "#FF0000"
+        },
+        "auditory": {
+            "durationSec": -1,
+            "rampSec": 0.01,
+            "leadSilenceSec": 0,
+            "noiseInterauralCorrelation": 0.5,
+            "panLaw": "equalPower",
+            "panStart": 0,
+            "panEnd": 1,
+            "lowCutHz": 0,
+            "highCutHz": 0,
+            "levelDb": 0,
+            "referenceGain": 0.12
+        },
+        "av": {
+            "soaMs": 0
+        },
+        "timing": {
+            "stimulusDurationSec": 0.7,
+            "preStimulusMinSec": 0,
+            "preStimulusMaxSec": 0,
+            "allowResponseDuringStimulus": true,
+            "waitForResponse": false,
+            "responseWindowMinSec": 1.5,
+            "responseWindowMaxSec": 2.5,
+            "responseDeadlineSec": 0,
+            "postResponseSec": 0.5,
+            "scheduleLeadSec": 0.15,
+            "avOffsetCalibrationMs": 0,
+            "fallbackRefreshHz": 90
+        },
+        "staticStim": {
+            "durationSec": 0.1,
+            "rampSec": 0.005,
+            "levelRoveDb": 3,
+            "cloudDotCount": 20,
+            "cloudSdDeg": 14,
+            "cloudSdYDeg": 2,
+            "recenterCloud": false,
+            "lightSizeDeg": 0.6,
+            "lightElevationDeg": -2,
+            "responseMode": "singleInterval",
+            "panMapSource": "participant",
+            "linearPanRangeDeg": 30,
+            "maxAzimuthDeg": 30
+        }
+    },
+    "response": {
+        "optionDirectionsDeg": [
+            180,
+            0
+        ],
+        "mapping": "fixed",
+        "collectConfidence": false,
+        "confidenceLevels": 4,
+        "confidenceTimeoutSec": 4,
+        "confidencePrompt": "How confident are you?\nThumbstick to choose, A or X to confirm."
+    },
+    "feedback": {
+        "correctToneHz": 2000,
+        "incorrectToneHz": 800,
+        "toneDurationSec": 0.1,
+        "toneGain": 0.1,
+        "fixationColorFeedback": false,
+        "fixationFeedbackSec": 0.3
+    },
+    "monitoring": {
+        "headRotationFlagDeg": 2,
+        "useEyeTracking": false,
+        "gazeFlagDeg": 2.5,
+        "repeatFlaggedTrials": false,
+        "maxRepeatsPerTrial": 1
+    },
+    "eeg": {
+        "syncPatch": false,
+        "syncPatchAzDeg": -30,
+        "syncPatchElDeg": -25,
+        "syncPatchSizeDeg": 3,
+        "syncPatchFrames": 0,
+        "syncPatchOnAudioOnly": true,
+        "lslMarkers": false,
+        "lslStreamName": "AVMotionMarkers"
+    },
+    "blocks": [
+        {
+            "name": "Sound check",
+            "instructions": "You will hear a short sound.\n\nWas the sound to the LEFT or to the RIGHT of straight ahead?\nLEFT trigger = left, RIGHT trigger = right.\nKeep your eyes on the red cross.\n\nPress A or X to start.",
+            "cue": "none",
+            "modalities": [
+                "A"
+            ],
+            "method": "constant",
+            "repeats": 1,
+            "feedback": false,
+            "breakEvery": 0,
+            "isPractice": false,
+            "practiceCriterion": 0,
+            "maxPracticeRepeats": 3,
+            "counterbalanceGroup": "",
+            "counterbalanceUnit": "",
+            "taskType": "audioPan",
+            "report": "",
+            "directionsDeg": [
+                0,
+                180
+            ],
+            "visualCoherences": {
+                "mode": "list",
+                "values": [
+                    0.05,
+                    0.1,
+                    0.2,
+                    0.4
+                ],
+                "nLevels": 5,
+                "min": 0.02,
+                "max": 0.64,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1,
+                    2
+                ]
+            },
+            "auditoryCoherences": {
+                "mode": "list",
+                "values": [
+                    0.05,
+                    0.1,
+                    0.2,
+                    0.4
+                ],
+                "nLevels": 5,
+                "min": 0.02,
+                "max": 0.64,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1,
+                    2
+                ]
+            },
+            "avPairing": "matched",
+            "trialsPerCondition": 8,
+            "incongruentPerCondition": 0,
+            "noiseTrialsPerModality": 0,
+            "ordering": "random",
+            "maxRunLength": 4,
+            "balanceOn": "direction",
+            "azimuthsDeg": [
+                0,
+                -2,
+                2,
+                -5,
+                5,
+                -10,
+                10
+            ],
+            "pans": [
+                0.3,
+                0.35,
+                0.4,
+                0.45,
+                0.5,
+                0.55,
+                0.6,
+                0.65,
+                0.7
+            ],
+            "panAlignment": {
+                "lightAzimuthsDeg": [
+                    -16,
+                    -8,
+                    0,
+                    8,
+                    16
+                ],
+                "panOffsets": [
+                    -0.3,
+                    -0.2,
+                    -0.1,
+                    0,
+                    0.1,
+                    0.2,
+                    0.3
+                ],
+                "guessPanPerDeg": 0.016666668
+            },
+            "staircase": {
+                "type": "weighted",
+                "startCoherence": 1,
+                "stepFactor": 1.4142135,
+                "minCoherence": 0.005,
+                "maxCoherence": 1,
+                "pLowerAfterCorrect": 0.33333334,
+                "pRaiseAfterIncorrect": 0.6666667,
+                "nDown": 2,
+                "reversalsToStop": 30,
+                "reversalsForThreshold": 10,
+                "questPriorThreshold": 0.15,
+                "questPriorSdLog10": 0.5,
+                "questBeta": 3.5,
+                "questDelta": 0.01,
+                "questGamma": 0.5,
+                "questTargetPCorrect": 0.75,
+                "questTrials": 60,
+                "questStopSdLog10": 0,
+                "maxTrials": 400,
+                "noiseTrialProbability": 0,
+                "saveThreshold": true,
+                "thresholdKeyPrefix": ""
+            },
+            "overrides": [
+                {
+                    "key": "timing.responseWindowMinSec",
+                    "value": 1,
+                    "text": ""
+                },
+                {
+                    "key": "timing.responseWindowMaxSec",
+                    "value": 1.5,
+                    "text": ""
+                }
+            ],
+            "factors": []
+        },
+        {
+            "name": "Pan alignment",
+            "instructions": "You will see a brief light and hear a short sound at the same time.\n\nWas the SOUND to the LEFT or to the RIGHT of the LIGHT?\nLEFT trigger = left of the light, RIGHT trigger = right of the light.\nKeep your eyes on the red cross.\n\nPress A or X to start.",
+            "cue": "none",
+            "modalities": [
+                "AV"
+            ],
+            "method": "constant",
+            "repeats": 1,
+            "feedback": false,
+            "breakEvery": 105,
+            "isPractice": false,
+            "practiceCriterion": 0,
+            "maxPracticeRepeats": 3,
+            "counterbalanceGroup": "",
+            "counterbalanceUnit": "",
+            "taskType": "panAlignment",
+            "report": "",
+            "directionsDeg": [
+                0,
+                180
+            ],
+            "visualCoherences": {
+                "mode": "list",
+                "values": [
+                    0.05,
+                    0.1,
+                    0.2,
+                    0.4
+                ],
+                "nLevels": 5,
+                "min": 0.02,
+                "max": 0.64,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1,
+                    2
+                ]
+            },
+            "auditoryCoherences": {
+                "mode": "list",
+                "values": [
+                    0.05,
+                    0.1,
+                    0.2,
+                    0.4
+                ],
+                "nLevels": 5,
+                "min": 0.02,
+                "max": 0.64,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1,
+                    2
+                ]
+            },
+            "avPairing": "matched",
+            "trialsPerCondition": 6,
+            "incongruentPerCondition": 0,
+            "noiseTrialsPerModality": 0,
+            "ordering": "random",
+            "maxRunLength": 4,
+            "balanceOn": "direction",
+            "azimuthsDeg": [
+                0,
+                -2,
+                2,
+                -5,
+                5,
+                -10,
+                10
+            ],
+            "pans": [
+                0.3,
+                0.35,
+                0.4,
+                0.45,
+                0.5,
+                0.55,
+                0.6,
+                0.65,
+                0.7
+            ],
+            "panAlignment": {
+                "lightAzimuthsDeg": [
+                    -16,
+                    -8,
+                    0,
+                    8,
+                    16
+                ],
+                "panOffsets": [
+                    -0.3,
+                    -0.2,
+                    -0.1,
+                    0,
+                    0.1,
+                    0.2,
+                    0.3
+                ],
+                "guessPanPerDeg": 0.016666668
+            },
+            "staircase": {
+                "type": "weighted",
+                "startCoherence": 1,
+                "stepFactor": 1.4142135,
+                "minCoherence": 0.005,
+                "maxCoherence": 1,
+                "pLowerAfterCorrect": 0.33333334,
+                "pRaiseAfterIncorrect": 0.6666667,
+                "nDown": 2,
+                "reversalsToStop": 30,
+                "reversalsForThreshold": 10,
+                "questPriorThreshold": 0.15,
+                "questPriorSdLog10": 0.5,
+                "questBeta": 3.5,
+                "questDelta": 0.01,
+                "questGamma": 0.5,
+                "questTargetPCorrect": 0.75,
+                "questTrials": 60,
+                "questStopSdLog10": 0,
+                "maxTrials": 400,
+                "noiseTrialProbability": 0,
+                "saveThreshold": true,
+                "thresholdKeyPrefix": ""
+            },
+            "overrides": [
+                {
+                    "key": "timing.responseWindowMinSec",
+                    "value": 1,
+                    "text": ""
+                },
+                {
+                    "key": "timing.responseWindowMaxSec",
+                    "value": 1.5,
+                    "text": ""
+                }
+            ],
+            "factors": []
+        },
+        {
+            "name": "Static practice",
+            "instructions": "Practice: LOCATION.\n\nYou will see a cloud of dots, hear a short sound, or both, in the same place.\nWas it to the LEFT or to the RIGHT of the red cross?\nLEFT trigger = left, RIGHT trigger = right.\nA tone tells you if you were correct.\n\nPress A or X to start.",
+            "cue": "both",
+            "modalities": [
+                "A",
+                "V",
+                "AV"
+            ],
+            "method": "constant",
+            "repeats": 1,
+            "feedback": true,
+            "breakEvery": 0,
+            "isPractice": true,
+            "practiceCriterion": 0.8,
+            "maxPracticeRepeats": 3,
+            "counterbalanceGroup": "",
+            "counterbalanceUnit": "",
+            "taskType": "static",
+            "report": "event",
+            "directionsDeg": [
+                0,
+                180
+            ],
+            "visualCoherences": {
+                "mode": "list",
+                "values": [
+                    0.05,
+                    0.1,
+                    0.2,
+                    0.4
+                ],
+                "nLevels": 5,
+                "min": 0.02,
+                "max": 0.64,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1,
+                    2
+                ]
+            },
+            "auditoryCoherences": {
+                "mode": "list",
+                "values": [
+                    0.05,
+                    0.1,
+                    0.2,
+                    0.4
+                ],
+                "nLevels": 5,
+                "min": 0.02,
+                "max": 0.64,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1,
+                    2
+                ]
+            },
+            "avPairing": "matched",
+            "trialsPerCondition": 2,
+            "incongruentPerCondition": 0,
+            "noiseTrialsPerModality": 0,
+            "ordering": "random",
+            "maxRunLength": 4,
+            "balanceOn": "direction",
+            "azimuthsDeg": [
+                -12,
+                -8,
+                8,
+                12
+            ],
+            "pans": [
+                0.3,
+                0.35,
+                0.4,
+                0.45,
+                0.5,
+                0.55,
+                0.6,
+                0.65,
+                0.7
+            ],
+            "panAlignment": {
+                "lightAzimuthsDeg": [
+                    -16,
+                    -8,
+                    0,
+                    8,
+                    16
+                ],
+                "panOffsets": [
+                    -0.3,
+                    -0.2,
+                    -0.1,
+                    0,
+                    0.1,
+                    0.2,
+                    0.3
+                ],
+                "guessPanPerDeg": 0.016666668
+            },
+            "staircase": {
+                "type": "weighted",
+                "startCoherence": 1,
+                "stepFactor": 1.4142135,
+                "minCoherence": 0.005,
+                "maxCoherence": 1,
+                "pLowerAfterCorrect": 0.33333334,
+                "pRaiseAfterIncorrect": 0.6666667,
+                "nDown": 2,
+                "reversalsToStop": 30,
+                "reversalsForThreshold": 10,
+                "questPriorThreshold": 0.15,
+                "questPriorSdLog10": 0.5,
+                "questBeta": 3.5,
+                "questDelta": 0.01,
+                "questGamma": 0.5,
+                "questTargetPCorrect": 0.75,
+                "questTrials": 60,
+                "questStopSdLog10": 0,
+                "maxTrials": 400,
+                "noiseTrialProbability": 0,
+                "saveThreshold": true,
+                "thresholdKeyPrefix": ""
+            },
+            "overrides": [
+                {
+                    "key": "timing.responseWindowMinSec",
+                    "value": 1,
+                    "text": ""
+                },
+                {
+                    "key": "timing.responseWindowMaxSec",
+                    "value": 1.5,
+                    "text": ""
+                }
+            ],
+            "factors": []
+        },
+        {
+            "name": "Static",
+            "instructions": "LOCATION task.\n\nYou will see a cloud of dots, hear a short sound, or both, in the same place.\nWas it to the LEFT or to the RIGHT of the red cross?\nNo feedback in this part.\n\nPress A or X to start.",
+            "cue": "both",
+            "modalities": [
+                "A",
+                "V",
+                "AV"
+            ],
+            "method": "constant",
+            "repeats": 1,
+            "feedback": false,
+            "breakEvery": 105,
+            "isPractice": false,
+            "practiceCriterion": 0,
+            "maxPracticeRepeats": 3,
+            "counterbalanceGroup": "",
+            "counterbalanceUnit": "",
+            "taskType": "static",
+            "report": "event",
+            "directionsDeg": [
+                0,
+                180
+            ],
+            "visualCoherences": {
+                "mode": "list",
+                "values": [
+                    0.05,
+                    0.1,
+                    0.2,
+                    0.4
+                ],
+                "nLevels": 5,
+                "min": 0.02,
+                "max": 0.64,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1,
+                    2
+                ]
+            },
+            "auditoryCoherences": {
+                "mode": "list",
+                "values": [
+                    0.05,
+                    0.1,
+                    0.2,
+                    0.4
+                ],
+                "nLevels": 5,
+                "min": 0.02,
+                "max": 0.64,
+                "thresholdKey": "",
+                "multipliers": [
+                    0.5,
+                    1,
+                    2
+                ]
+            },
+            "avPairing": "matched",
+            "trialsPerCondition": 15,
+            "incongruentPerCondition": 0,
+            "noiseTrialsPerModality": 0,
+            "ordering": "balancedTransitions",
+            "maxRunLength": 4,
+            "balanceOn": "direction",
+            "azimuthsDeg": [
+                0,
+                -2,
+                2,
+                -5,
+                5,
+                -10,
+                10
+            ],
+            "pans": [
+                0.3,
+                0.35,
+                0.4,
+                0.45,
+                0.5,
+                0.55,
+                0.6,
+                0.65,
+                0.7
+            ],
+            "panAlignment": {
+                "lightAzimuthsDeg": [
+                    -16,
+                    -8,
+                    0,
+                    8,
+                    16
+                ],
+                "panOffsets": [
+                    -0.3,
+                    -0.2,
+                    -0.1,
+                    0,
+                    0.1,
+                    0.2,
+                    0.3
+                ],
+                "guessPanPerDeg": 0.016666668
+            },
+            "staircase": {
+                "type": "weighted",
+                "startCoherence": 1,
+                "stepFactor": 1.4142135,
+                "minCoherence": 0.005,
+                "maxCoherence": 1,
+                "pLowerAfterCorrect": 0.33333334,
+                "pRaiseAfterIncorrect": 0.6666667,
+                "nDown": 2,
+                "reversalsToStop": 30,
+                "reversalsForThreshold": 10,
+                "questPriorThreshold": 0.15,
+                "questPriorSdLog10": 0.5,
+                "questBeta": 3.5,
+                "questDelta": 0.01,
+                "questGamma": 0.5,
+                "questTargetPCorrect": 0.75,
+                "questTrials": 60,
+                "questStopSdLog10": 0,
+                "maxTrials": 400,
+                "noiseTrialProbability": 0,
+                "saveThreshold": true,
+                "thresholdKeyPrefix": ""
+            },
+            "overrides": [
+                {
+                    "key": "timing.responseWindowMinSec",
+                    "value": 1,
+                    "text": ""
+                },
+                {
+                    "key": "timing.responseWindowMaxSec",
+                    "value": 1.5,
+                    "text": ""
+                }
+            ],
+            "factors": []
+        }
+    ]
+}
